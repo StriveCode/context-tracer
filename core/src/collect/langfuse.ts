@@ -100,6 +100,15 @@ export function outputParts(raw: unknown): string[] {
   return out
 }
 
+/**
+ * 同一个调用名下面常常混着几种不同的任务（系统指令不同）。取系统指令的第一句当任务名，
+ * 这样报告能按任务分开统计，--only 也能只挑其中一种。
+ */
+function taskOf(system: Obj[]): string {
+  const first = String(system[0]?.text ?? '').trim().split(/[。\n]/)[0].replace(/^你是(一[档个名位])?/, '').replace(/[，,：:].*$/, '').trim()
+  return first.slice(0, 18)
+}
+
 /** 这些行是不是 Langfuse 的观测记录。 */
 export function isLangfuseRows(rows: Obj[]): boolean {
   return rows.some(r => typeof r.traceId === 'string' && typeof r.type === 'string' && 'startTime' in r)
@@ -114,18 +123,23 @@ export function collectLangfuse(rows: Obj[], id: string, only?: RegExp): { run: 
   const stages: Stage[] = []
   let skipped = 0
   for (const r of gens) {
-    if (only && !only.test(String(r.name))) { skipped++; continue }
-    const sid = `s${stages.length + 1}`
     const body = normalizeRequest(r.input)
+    const md0: Obj = r.metadata ?? {}
+    const task = taskOf(body.system)
+    const kind = task ? `${r.name}〔${task}〕` : String(r.name)
+    const label = `${kind}${md0.beat == null ? '' : ` 第${md0.beat}拍`}`
+    // --only 匹配的是带任务名和拍次的完整名称，如「snow-core.story.model〔互动小说的出题编辑〕 第4拍」。
+    if (only && !only.test(label)) { skipped++; continue }
+    const sid = `s${stages.length + 1}`
     const parts = outputParts(r.output)
     const md: Obj = r.metadata ?? {}
     stages.push({
       id: sid,
-      name: `${r.name}${md.beat == null ? '' : ` 第${md.beat}拍`}`,
+      name: label,
       segments: segmentsOfRequest(sid, body),
       output: parts.join('\n'),
       outputParts: parts,
-      meta: { purpose: String(r.name), beat: md.beat ?? null, sequence: stages.length, model: r.model ?? null, observationId: r.id ?? null, traceId: r.traceId ?? null },
+      meta: { purpose: kind, beat: md.beat ?? null, sequence: stages.length, model: r.model ?? null, observationId: r.id ?? null, traceId: r.traceId ?? null },
     })
   }
   return { run: { id, origin: 'native', stages, edges: [] }, skipped }
