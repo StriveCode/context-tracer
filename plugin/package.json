@@ -1,0 +1,8 @@
+{
+  "name": "context-tracer-dsh-plugin",
+  "version": "0.0.1",
+  "description": "上下文诊断的 dsh 插件。目前只有验证接入点的探针，正式功能未实现。",
+  "type": "module",
+  "private": true,
+  "dependencies": { "yaml": "^2.5.0" }
+}

@@ -1,0 +1,14 @@
+# 业务污染定义模板。复制为 custom.yml 后按业务填写，插件启动时自动加载。
+# 字段含义见 builtin.yml 顶部。最少只需要 id、name、definition 三项；
+# 只写这三项时默认用 judge 检测，建议再补一对 examples，判得更准。
+
+- id: my-business-pollution        # 改成自己的 id，与内置同名则覆盖内置
+  name: 这里写污染的名字
+  definition: 一句话说清什么样的输入算被污染。
+  in_source: 污染源长什么样。
+  in_output: 传染到结果后长什么样。
+  detect: [judge]
+  examples:
+    bad: 贴一段真实的污染样本。
+    good: 贴一段干净的对照样本。
+  severity: high

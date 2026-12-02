@@ -1,0 +1,12 @@
+node_modules/
+# 实验脚本、实验输出、过程文档：含真实轨迹的摘录，只留本地
+internal/
+# 诊断输出与模型调用缓存
+out/
+# 业务专属的污染定义
+core/pollutions/custom.yml
+# 本机路径的插件加载配置
+plugin/probe/cordis.yml
+plugin/probe/cordis2.yml
+.env*
+.DS_Store

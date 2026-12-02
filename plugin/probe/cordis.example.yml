@@ -1,0 +1,4 @@
+# 复制为同名 .yml 并把路径改成本机的绝对路径后，用 pnpm dsh web --patch <该文件> 加载。
+- insert:
+    - id: context-tracer-probe
+      name: '<本仓库绝对路径>/plugin/probe/probe.ts'

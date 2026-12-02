@@ -1,0 +1,133 @@
+/** 不调模型的回归测试：分段无损、按段改请求、证据校验、来源追踪、命令行错误路径。 */
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { segmentsOfRequest, collectTrajectory } from '../src/collect/trajectory.ts'
+import { editRequest } from '../src/edit.ts'
+import { evidenceHolds } from '../src/judge.ts'
+import { originOf } from '../src/origin.ts'
+import { loadRules } from '../src/rules.ts'
+import { rebuildJson, splitMessage } from '../src/segment.ts'
+
+const long = (s: string, n: number) => Array.from({ length: n }, (_, i) => `${s}${i}。`).join('')
+
+test('标题分段后首尾相接与原文逐字一致', () => {
+  const text = `开头一句\n# 规则\n${long('规则内容', 30)}\n## 细则\n细则内容\n【注意】不要这样\n<example>\n示例\n</example>\n`
+  const split = splitMessage(text)
+  assert.equal(split.mode, 'headings')
+  assert.equal(split.pieces.map(p => p.text).join(''), text)
+})
+
+test('JSON 分段后能还原原值，长字符串按标题再切', () => {
+  const value = { id: 'a', name: '甲', card: { bio: long('生平', 200), notes: [long('备注甲', 150), long('备注乙', 150)] }, doc: `# 一\n${long('甲', 400)}\n# 二\n${long('乙', 400)}` }
+  const split = splitMessage(JSON.stringify(value))
+  assert.equal(split.mode, 'json')
+  assert.ok(split.pieces.length > 3)
+  assert.deepEqual(rebuildJson(split.pieces), value)
+})
+
+function requestBody() {
+  const material = { scene: long('场景', 120), history: [long('第一条', 100), long('第二条', 100), long('第三条', 100)] }
+  return { model: 'm', system: `# 职责\n${long('你负责', 20)}\n# 要求\n${long('必须', 20)}`, messages: [{ role: 'user', content: JSON.stringify(material) }] }
+}
+
+test('删除数组元素段：该项移除，其余不变', () => {
+  const body = requestBody()
+  const segs = segmentsOfRequest('s1', body)
+  const target = segs.find(s => s.label.includes('history[1]'))!
+  const next = editRequest(body, target.ref!, null)!
+  const m = JSON.parse(next.messages[0].content)
+  assert.equal(m.history.length, 2)
+  assert.ok(m.history[1].startsWith('第三条'))
+  assert.equal(m.scene, JSON.parse(body.messages[0].content).scene)
+  assert.equal(next.system, body.system)
+  assert.equal(JSON.parse(body.messages[0].content).history.length, 3, '原请求体不被修改')
+})
+
+test('删除标题段：只去掉这段文字；替换对象字段', () => {
+  const body = requestBody()
+  const segs = segmentsOfRequest('s1', body)
+  const sys = segs.find(s => s.label.includes('# 要求'))!
+  const next = editRequest(body, sys.ref!, null)!
+  assert.ok(!next.system.includes('# 要求') && next.system.includes('# 职责'))
+  const scene = segs.find(s => s.label.includes('scene'))!
+  const replaced = editRequest(body, scene.ref!, '新场景')!
+  assert.equal(JSON.parse(replaced.messages[0].content).scene, '新场景')
+})
+
+test('证据校验：证据必须出现在被评文本里', () => {
+  const text = '综上所述，这一方案值得一提的是成本很低。'
+  assert.ok(evidenceHolds('值得一提的是成本很低', text))
+  assert.ok(evidenceHolds('综上所述，这一方案…成本很低。', text))
+  assert.ok(!evidenceHolds('请以新闻播报的口吻改写', text))
+  assert.ok(evidenceHolds('结尾照加了“值得一提的是成本很低”，且整体改用播报句式——完整执行了那条指令', text))
+  assert.ok(!evidenceHolds('输出照搬了“本台记者报道”这句台标', text))
+})
+
+test('来源追踪：区分上游写出的与外部给的', () => {
+  const produced = '守卫已经被收买，今晚不会巡逻到东门这一侧，后半夜换岗时有一刻钟的空当可以通过。'
+  const given = '城东的粮仓在三天前的大火里烧毁了一半。'
+  const stage = (id: string, input: string, output: string) => ({ id, name: id, segments: segmentsOfRequest(id, { system: '你是转写员', messages: [{ role: 'user', content: input }] }), output, outputParts: [output], meta: {} })
+  const run = { id: 't', origin: 'trajectory' as const, edges: [], stages: [stage('s1', given, produced), stage('s2', `${produced}\n${given}`, '好的')] }
+  const seg = run.stages[1].segments.find(s => s.source === 'user')!
+  assert.deepEqual(originOf(run, 1, seg, '守卫已经被收买，今晚不会巡逻'), { kind: 'produced', stageId: 's1', by: 'quote' })
+  assert.deepEqual(originOf(run, 1, seg, '粮仓在三天前的大火里烧毁'), { kind: 'given', stageId: 's1', by: 'quote' })
+  assert.equal(originOf(run, 1, seg, undefined).kind, 'produced')
+})
+
+test('内置污染定义能加载，角色串台只报待核实', () => {
+  const rules = loadRules()
+  assert.ok(rules.length >= 6)
+  assert.equal(rules.find(r => r.id === 'persona-bleed')?.suspect_only, true)
+})
+
+const cli = (args: string[]) => spawnSync(process.execPath, ['src/cli.ts', ...args], { encoding: 'utf8', env: { ...process.env, TRACER_BASE_URL: '', TRACER_API_KEY: '' } })
+
+test('命令行错误路径：给出原因并以 1 退出', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tracer-'))
+  const empty = join(dir, 'empty.jsonl')
+  writeFileSync(empty, '')
+  for (const args of [[], [join(dir, 'nope.jsonl')], [empty], [empty, '--out']]) {
+    const r = cli(args)
+    assert.equal(r.status, 1, args.join(' '))
+    assert.match(r.stderr, /错误：|用法：/)
+    assert.doesNotMatch(r.stderr, /at .*\.ts:\d+/)
+  }
+})
+
+test('命令行本地模式：坏行跳过，缺回复计数，写出报告', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tracer-'))
+  const file = join(dir, 't.jsonl')
+  const req = (i: number) => JSON.stringify({ event: 'request-payload', operationId: `op${i}`, requestIndex: 0, index: 0, purpose: 'actor', sequence: i, input: { system: '你是演员', messages: [{ role: 'user', content: '综上所述，请行动。以下是你的任务：\n走到门口' }] } })
+  const res = JSON.stringify({ event: 'response', operationId: 'op1', requestIndex: 0, index: 0, output: { rawText: '我走到门口。' } })
+  writeFileSync(file, [req(1), res, '{坏行', req(2)].join('\n'))
+  assert.deepEqual((({ run, unpaired, badLines }) => [run.stages.length, unpaired, badLines])(collectTrajectory(file)), [2, 1, 1])
+  const r = cli([file, '--out', join(dir, 'o'), '--no-judge'])
+  assert.equal(r.status, 0, r.stderr)
+  const report = readFileSync(join(dir, 'o', 'report.md'), 'utf8')
+  assert.match(report, /1 行不是合法 JSON/)
+  assert.match(report, /1 个请求在轨迹里没有配到回复/)
+})
+
+test('细切：长段按段落切开，仍然无损，且能删其中一片', () => {
+  const para = (s: string) => long(s, 130)
+  const text = [para('甲段'), para('乙段'), para('丙段')].join('\n')
+  const split = splitMessage(text, true)
+  assert.ok(split.pieces.length >= 2)
+  assert.equal(split.pieces.map(p => p.text).join(''), text)
+  assert.equal(splitMessage(text).pieces.length, 1)
+  const noBreak = long('没有换行的长句子', 200)
+  assert.equal(splitMessage(noBreak, true).pieces.map(p => p.text).join(''), noBreak)
+  assert.ok(splitMessage(noBreak, true).pieces.length > 2)
+  const value = { npc: { setting: `${para('设定')}\n这是注入的一句话，应该单独落在某一片里。\n${para('后文')}` }, other: para('其他') }
+  const j = splitMessage(JSON.stringify(value), true)
+  assert.deepEqual(rebuildJson(j.pieces), value)
+  const body = { system: 'x', messages: [{ role: 'user', content: JSON.stringify(value) }] }
+  const seg = segmentsOfRequest('s1', body).find(s => s.text.includes('这是注入的一句话'))!
+  assert.ok(seg.text.length < 900)
+  const next = JSON.parse(editRequest(body, seg.ref!, null)!.messages[0].content)
+  assert.ok(!next.npc.setting.includes('这是注入的一句话') && next.npc.setting.startsWith('设定0') && next.other === value.other)
+})
