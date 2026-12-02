@@ -162,3 +162,35 @@ test('dsh 会话日志：每条模型回复是一个环节，之前的消息是�
   assert.equal(s1.request, undefined, '重建的输入不提供消融')
   assert.equal(s1.meta.model, 'm1')
 })
+
+test('Langfuse 记录：三种 API 形状都能转成环节，思考不算输出', async () => {
+  const { collectLangfuse, isLangfuseRows } = await import('../src/collect/langfuse.ts')
+  const row = (name: string, startTime: string, input: unknown, output: unknown, beat = 1) => ({ id: name, traceId: 't', type: 'GENERATION', name, startTime, input: JSON.stringify(input), output: JSON.stringify(output), metadata: { beat }, model: 'm' })
+  const rows = [
+    row('responses', '2026-01-01T00:00:01Z',
+      { instructions: '你是事件编辑。', input: [{ role: 'user', content: [{ type: 'input_text', text: '写一个事件' }] }, { type: 'function_call', call_id: 'c1', name: 'read', arguments: '{"k":1}' }, { type: 'function_call_output', call_id: 'c1', output: '设定：园区很大' }, { type: 'reasoning', content: [{ type: 'text', text: '想一想' }] }] },
+      [{ type: 'function_call', name: 'write', arguments: '{"text":"管事推门进来"}' }]),
+    row('anthropic', '2026-01-01T00:00:02Z',
+      { system: [{ type: 'text', text: '你是角色。' }], messages: [{ role: 'user', content: '现场：管事推门进来' }] },
+      { role: 'assistant', content: [{ type: 'thinking', thinking: '内心盘算' }, { type: 'text', text: '我往后退了一步。' }] }),
+    row('chat', '2026-01-01T00:00:03Z',
+      { messages: [{ role: 'system', content: '你是写手。' }, { role: 'user', content: '推理：他会后退' }] },
+      { role: 'assistant', content: [{ type: 'text', text: '他退了一步。' }] }),
+    { id: 'span', traceId: 't', type: 'SPAN', name: 'tool.execute', startTime: '2026-01-01T00:00:04Z' },
+  ]
+  assert.ok(isLangfuseRows(rows))
+  const { run } = collectLangfuse(rows, 'x')
+  assert.deepEqual(run.stages.map(s => s.output), ['管事推门进来', '我往后退了一步。', '他退了一步。'])
+  const [a, b, c] = run.stages
+  assert.equal(a.segments.find(g => g.text.includes('你是事件编辑'))?.source, 'system')
+  assert.equal(a.segments.find(g => g.text.includes('园区很大'))?.source, 'tool')
+  assert.ok(!a.segments.some(g => g.text.includes('想一想')), '思考记录不进输入段')
+  assert.ok(!b.output.includes('内心盘算'))
+  assert.equal(c.segments.find(g => g.text.includes('你是写手'))?.source, 'system')
+  assert.equal(collectLangfuse(rows, 'x', /anthropic|chat/).run.stages.length, 2)
+})
+
+test('配置文件：只取本工具的变量，支持 export 和引号，不覆盖已有环境变量', async () => {
+  const { parseEnv } = await import('../src/env.ts')
+  assert.deepEqual(parseEnv('# 注释\nexport LANGFUSE_BASE_URL=https://example.test\nTRACER_API_KEY="abc"\nPATH=/x\nOTHER_SECRET=1\n坏行\n'), { LANGFUSE_BASE_URL: 'https://example.test', TRACER_API_KEY: 'abc' })
+})

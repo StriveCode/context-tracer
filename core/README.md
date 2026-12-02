@@ -77,14 +77,27 @@ node src/cli.ts ablate <trajectory.jsonl> --segment <段号> --rule <污染类�
 | `TRACER_FINE` | 开 | 素材区超过 800 字的段再按段落切细。设 `0` 关掉 |
 | `TRACER_ARG_STEPS` | `agent.actorWrite` | 哪些步骤没有请求体、要按入参转成环节，逗号分隔 |
 
-前两个都没配时自动退回本地检测。密钥只从环境变量读，工具不会去别处找。
+| `LANGFUSE_BASE_URL`、`LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY` | 无 | 只有 `langfuse-fetch.ts` 用，从 Langfuse 导出调用记录 |
+
+`TRACER_BASE_URL` 和 `TRACER_API_KEY` 都没配时自动退回本地检测。
+
+### 密钥放哪
+
+密钥不写进代码，也不进版本库。两种给法：
+
+- 设成环境变量。
+- 写进本机的配置文件，工具启动时自动读：工具目录下的 `.env`，或 `~/.context-tracer/` 下任意以 `.env` 结尾的文件（例如 `~/.context-tracer/langfuse.env`）。格式见 [`.env.example`](.env.example)。也可以用 `TRACER_ENV_FILE` 指定一个文件。
+
+环境变量里已有的值优先。配置文件里只有 `TRACER_` 和 `LANGFUSE_` 开头的行会被读取。工具不会打印密钥，也不会去这几处以外的地方找。建议把配置文件的权限设成只有自己可读（`chmod 600`）。
 
 ## 输入格式
 
-能直接读两种输入，命令行会自动识别：
+能直接读三种输入，命令行会自动识别：
 
 - 下面说的 JSONL 运行日志。支持全部功能。
 - DeepSeek Harness 的会话日志（`~/.dsh/sessions/<工作区>/<会话>/session.v4.jsonl.zstd`，压缩的和解压后的都行）。每条模型回复是一个环节，它之前的消息是输入。输入是按日志重建的，所以不支持消融；会话发生过上下文压缩时重建可能不准，报告里会提示。
+
+- Langfuse 导出的调用记录（每行一条 GENERATION 观测）。请求体可以是 OpenAI Responses、OpenAI Chat Completions 或 Anthropic Messages 形状，会统一转换后再分段。同样不支持消融。导出办法见下面「从 Langfuse 导出」。
 
 ### JSONL 运行日志
 
@@ -106,6 +119,20 @@ node src/cli.ts ablate <trajectory.jsonl> --segment <段号> --rule <污染类�
 | `started` / `finished` | `step`、`spanId`、`input`、`output`、`sequence` | 没有请求体的模型步骤，按入参和出参转成「仅入参」环节 |
 
 请求和回复按 `operationId + requestIndex + index` 配对。不是合法 JSON 的行会跳过并计数。
+
+### 从 Langfuse 导出
+
+```bash
+node src/langfuse-fetch.ts --key gameId --value <值> --out game.jsonl
+node src/cli.ts game.jsonl --out out/game --no-judge            # 先看冗余
+node src/cli.ts game.jsonl --out out/game --only '<名称正则>'   # 再只评审关心的环节
+```
+
+`--key`、`--value` 是 Langfuse 里 metadata 的键和值，按它筛出一批调用；`--key` 默认是 `gameId`。走的是 `/api/public/v2/observations`，只收事件模式的 Langfuse 4 也能用。
+
+一批调用常有几百次，全部做模型评审很贵。`--only` 只保留名称匹配正则的调用。
+
+需要 `LANGFUSE_BASE_URL`、`LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`，配置办法见「环境变量」。
 
 ### 接入别的格式
 
@@ -228,6 +255,9 @@ interface Stage {
 | `src/types.ts` | 统一运行记录：`Run`、`Stage`、`Segment`、`PollutionRule` |
 | `src/collect/trajectory.ts` | 采集器：JSONL 运行日志 → `Run` |
 | `src/collect/dsh.ts` | 采集器：DeepSeek Harness 会话日志 → `Run` |
+| `src/collect/langfuse.ts` | 采集器：Langfuse 导出的调用记录 → `Run` |
+| `src/langfuse-fetch.ts` | 从 Langfuse 导出调用记录 |
+| `src/env.ts` | 从本机配置文件加载密钥 |
 | `src/diagnose.ts` | 诊断主流程，命令行和 dsh 插件共用 |
 | `src/segment.ts` | 把一条消息切成段，保证切完能逐字还原 |
 | `src/rules.ts` | 加载污染定义 |

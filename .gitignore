@@ -8,6 +8,8 @@ core/pollutions/custom.yml
 # 本机路径的插件加载配置
 plugin/probe/cordis.yml
 plugin/probe/cordis2.yml
-.env*
+.env
+.env.*
+!.env.example
 .DS_Store
 plugin/probe/selftest.yml

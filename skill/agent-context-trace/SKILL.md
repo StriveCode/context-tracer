@@ -1,6 +1,6 @@
 ---
 name: agent-context-trace
-description: "当多环节 agent 的结果不达预期，需要定位是哪个环节、哪一段输入把结果带偏时使用：检查长上下文里的污染源（素材里夹带的指令或提示注入、推测被当成事实、工具失败被当成正常结果、已更正的信息仍被采用、输入被截断、AI 味文风、占位符未替换、元话语残留、示例照抄）和重复的大段输入。输入是一次运行的 trajectory.jsonl。"
+description: "当多环节 agent 的结果不达预期，需要定位是哪个环节、哪一段输入把结果带偏时使用：检查长上下文里的污染源（素材里夹带的指令或提示注入、推测被当成事实、工具失败被当成正常结果、已更正的信息仍被采用、输入被截断、AI 味文风、占位符未替换、元话语残留、示例照抄）和重复的大段输入。输入是一次运行的模型调用记录：JSONL 运行日志、DeepSeek Harness 会话日志，或从 Langfuse 导出的调用记录。"
 ---
 
 定位一次 agent 运行里最早出问题的环节和输入段。
@@ -9,7 +9,7 @@ description: "当多环节 agent 的结果不达预期，需要定位是哪个�
 
 ## 约束
 
-- 不要用 Read、cat、grep 直接读 trajectory.jsonl。它很大，且含角色私有上下文。只通过下面的命令处理它，只读命令产出的 `report.md`。
+- 不要用 Read、cat、grep 直接读输入的记录文件。它很大，且可能含不能外传的内容。只通过下面的命令处理它，只读命令产出的 `report.md`。
 - 不要自己找模型接口密钥，也不要读取或打印存放密钥的文件。
 - 报告只写本地目录，不上传、不贴到外部服务。
 - 「已传染」是相关性，不是因果，而且可能是误报。转述时保留这两个限定。
@@ -17,16 +17,32 @@ description: "当多环节 agent 的结果不达预期，需要定位是哪个�
 ## 前置
 
 - Node 24 或更高（直接运行 TypeScript）。`<tool-root>/node_modules` 不存在时先在 `<tool-root>` 下执行一次 `npm install`，存在就跳过。命令可以在任意目录运行。
-- 模型评审需要两个环境变量：`TRACER_BASE_URL`（Anthropic Messages 兼容的接口地址）和 `TRACER_API_KEY`。用 `test -n "$TRACER_API_KEY" -a -n "$TRACER_BASE_URL" && echo 已配置` 判断有没有；没有就问用户怎么加载，不要自己找。环境变量不会带到下一条命令：每条诊断或消融命令前都要重新加载（如 `source <用户给的文件> && node …`）。
+- 模型评审需要两个环境变量：`TRACER_BASE_URL`（Anthropic Messages 兼容的接口地址）和 `TRACER_API_KEY`。工具会自己从环境变量或本机配置文件（`<tool-root>/.env`、`~/.context-tracer/*.env`）读取，不用你手动加载。没配时诊断命令会提示「只跑本地检测」；这时问用户要不要配，让用户照 `<tool-root>/.env.example` 自己写进配置文件，不要自己找密钥。
 - 可选：`TRACER_CACHE_DIR=<目录>` 把模型调用结果存盘，同一份轨迹重跑时不重复花钱。命中缓存时几秒就结束，摘要里会写「取自缓存 N 次」，这是正常的；消融同理。
 - 没有配置时加 `--no-judge`。这时只有「冗余」一节可用，污染基本查不出来，要在回复里明说。
+
+## 输入从哪来
+
+诊断命令能直接读三种文件，自动识别：
+
+- JSONL 运行日志（每行一个事件，`request-payload` 和 `response` 成对）。
+- DeepSeek Harness 的会话日志 `session.v4.jsonl.zstd`。
+- Langfuse 导出的调用记录。用户给的是 Langfuse 链接或某个 `gameId` 时，先导出再诊断：
+
+```bash
+node <tool-root>/src/langfuse-fetch.ts --key gameId --value <值> --out <文件.jsonl>
+```
+
+  需要 `LANGFUSE_BASE_URL`、`LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`。工具会自己从环境变量或本机配置文件（`<tool-root>/.env`、`~/.context-tracer/*.env`）读取；命令报「没有找到」时问用户，让用户照 `<tool-root>/.env.example` 配好，不要自己找，也不要让用户把密钥贴进对话后由你写进仓库里的文件。一局通常有几百次调用，全部做模型评审很贵：先不带评审跑一遍看冗余，再用 `--only <正则>` 只评审用户关心的环节，例如 `--only 'luxx-rationale|actor-write'`。
+
+后两种输入是按记录重建的，不支持消融。
 
 ## 步骤
 
 1. 诊断。耗时与环节数成正比，46 个环节的样本约 10 分钟、约 140 次模型调用。**用后台方式运行**，把标准输出和标准错误各重定向到一个文件，等进程退出后再读，并记下退出码；不要因为没有立刻返回就重复启动。
 
 ```bash
-node <tool-root>/src/cli.ts <trajectory.jsonl> --out <输出目录>
+node <tool-root>/src/cli.ts <记录文件> --out <输出目录>
 ```
 
    - 进度写在标准错误，每完成一个环节一行 `[12/46] s12 …`。
@@ -46,7 +62,7 @@ node <tool-root>/src/cli.ts <trajectory.jsonl> --out <输出目录>
 4. 消融（可选，用户想确认某一处是不是病因时才做）。它把该环节的原请求重发 30 次（原样、删掉嫌疑段、删掉一个无关段各 10 次），再评审 30 次，花费约等于该环节正常运行 30 次。**先告诉用户花费并得到同意再跑**，同样用后台方式。
 
 ```bash
-node <tool-root>/src/cli.ts ablate <trajectory.jsonl> --segment <段号> --rule <污染类型 id> --out <输出目录>
+node <tool-root>/src/cli.ts ablate <记录文件> --segment <段号> --rule <污染类型 id> --out <输出目录>
 ```
 
    - 段号和类型 id 取自报告「嫌疑清单」。`--out` 可以和诊断用同一个目录，不会覆盖 `report.md`，`report.md` 也不会因为做了消融而更新。名称带「仅入参」的环节、系统指令里的工具定义不能消融。

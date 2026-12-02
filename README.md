@@ -10,7 +10,7 @@
 
 用之前要知道的两件事：
 
-- 轨迹要包含每次模型调用的完整请求和回复。现在能直接读两种：一种 JSONL 运行日志（请求体是 Anthropic Messages 格式），和 DeepSeek Harness 的会话日志。接你自己的日志要写一个转换，见[输入格式](core/README.md#输入格式)。
+- 轨迹要包含每次模型调用的完整请求和回复。现在能直接读三种：一种 JSONL 运行日志（请求体是 Anthropic Messages 格式）、DeepSeek Harness 的会话日志、从 Langfuse 导出的调用记录。接你自己的日志要写一个转换，见[输入格式](core/README.md#输入格式)。
 - 诊断靠模型评审，轨迹内容会发给你配置的模型接口。
 
 ## 一个例子

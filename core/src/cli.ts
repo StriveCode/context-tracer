@@ -7,13 +7,18 @@
  */
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { loadEnvFiles } from './env.ts'
 import { collectDsh, isDshEvents, readDshEvents } from './collect/dsh.ts'
+import { collectLangfuse, isLangfuseRows } from './collect/langfuse.ts'
 import { collectTrajectory } from './collect/trajectory.ts'
 import { countGroups as groupCount, diagnose } from './diagnose.ts'
 import { judgeStats } from './judge.ts'
 import { send, stats } from './llm.ts'
 import { renderReport } from './report.ts'
 import { loadRules } from './rules.ts'
+
+// 密钥可以放在本机的配置文件里，这里先加载（见 env.ts）。
+loadEnvFiles()
 
 if (process.argv[2] === 'ablate') {
   await import('./ablate-cli.ts')
@@ -30,7 +35,7 @@ function fail(message: string): never {
 const args = process.argv.slice(2)
 const outAt = args.indexOf('--out')
 if (outAt >= 0 && (args[outAt + 1] === undefined || args[outAt + 1].startsWith('--'))) fail(`--out 后面要跟目录。${USAGE}`)
-const file = args.find((a, i) => !a.startsWith('--') && (outAt < 0 || i !== outAt + 1))
+const file = args.find((a, i) => !a.startsWith('--') && (outAt < 0 || i !== outAt + 1) && args[i - 1] !== '--only')
 if (!file) fail(USAGE)
 if (!existsSync(file) || !statSync(file).isFile()) fail(`找不到轨迹文件：${file}`)
 const outDir = resolve(outAt >= 0 ? args[outAt + 1] : 'out/report')
@@ -39,10 +44,18 @@ const useJudge = !args.includes('--no-judge') && configured
 
 // 输入可以是 JSONL 运行日志，也可以是 DeepSeek Harness 的会话日志（session.v4.jsonl.zstd）。
 const dshEvents = readDshEvents(file)
-const fromDsh = isDshEvents(dshEvents.events)
+const fromDsh = isDshEvents(dshEvents.events) && !isLangfuseRows(dshEvents.events)
 let unsupportedOps = 0
 let collected: { run: ReturnType<typeof collectTrajectory>['run']; unpaired: number; badLines: number }
-if (fromDsh) {
+const onlyAt = args.indexOf('--only')
+const only = onlyAt >= 0 && args[onlyAt + 1] ? new RegExp(args[onlyAt + 1]) : undefined
+const fromLangfuse = isLangfuseRows(dshEvents.events)
+if (fromLangfuse) {
+  // Langfuse 导出的观测记录。调用很多时用 --only <正则> 只诊断名称匹配的那些。
+  const l = collectLangfuse(dshEvents.events, file, only)
+  if (l.skipped) console.error(`注意：按 --only 跳过了 ${l.skipped} 次调用。`)
+  collected = { run: l.run, unpaired: 0, badLines: dshEvents.badLines }
+} else if (fromDsh) {
   const d = collectDsh(dshEvents.events, file)
   unsupportedOps = d.unsupportedOps
   collected = { run: d.run, unpaired: 0, badLines: dshEvents.badLines }
@@ -77,7 +90,7 @@ const { results, failed } = await diagnose(run, rules, {
   onStage: (done, total, stage) => console.error(`[${done}/${total}] ${stage.id} ${stage.name}`),
 })
 mkdirSync(outDir, { recursive: true })
-const report = renderReport(run, results, { judged: useJudge, calls: stats.calls, cachedHits: stats.cachedHits, inputTokens: stats.input, outputTokens: stats.output, unpaired, badLines, failed, judgeMissed: judgeStats.missed, unsupportedOps, noRequest: fromDsh, preflight: useJudge })
+const report = renderReport(run, results, { judged: useJudge, calls: stats.calls, cachedHits: stats.cachedHits, inputTokens: stats.input, outputTokens: stats.output, unpaired, badLines, failed, judgeMissed: judgeStats.missed, unsupportedOps, noRequest: fromDsh || fromLangfuse, preflight: useJudge })
 writeFileSync(join(outDir, 'report.md'), report)
 const countGroups = (status: string) => groupCount(results, status)
 const infected = countGroups('infected')
