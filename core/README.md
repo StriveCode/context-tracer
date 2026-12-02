@@ -1,6 +1,8 @@
 # core：分析核心与命令行
 
-skill 和 dsh 插件共用的部分。它把一次运行转成统一的运行记录，在上面做污染检测、来源追踪和消融，最后写出 Markdown 报告。
+读一份运行轨迹，写出一份诊断报告；再按你的指定对某一段做消融。skill 和 dsh 插件都建在它上面，你也可以直接用。
+
+第一次用，先拿仓库里的示例跑一遍：[examples/demo](../examples/demo/README.md)。
 
 设计思路见 [docs/DESIGN.md](../docs/DESIGN.md)，验证数字和已知问题见 [docs/STATUS.md](../docs/STATUS.md)。
 
@@ -10,7 +12,8 @@ Node 24 或更高。没有构建步骤，直接运行 `.ts`。
 
 ```bash
 npm install
-npm test        # 10 个回归测试，不调模型
+npm test             # 回归测试，不调模型
+node eval/run.ts     # 评审可靠性评测，要配模型接口，约 100 次调用
 ```
 
 ## 命令
@@ -47,7 +50,9 @@ node src/cli.ts ablate <trajectory.jsonl> --segment <段号> --rule <污染类�
 | D | 删掉嫌疑段 |
 | U | 删掉一个无关段，作对照 |
 
-比的是「出症状的输出占比」。D 组比 B 组低 50 个点以上、U 组没有同样下降，才算确认。B 组本身不到 50% 时判为无法判断。
+每份输出再由评审打一次症状分，所以默认是 30 次重发加 30 次评审，共约 60 次模型调用。
+
+比的是「出症状的输出占比」。D 组比 B 组低 50 个点以上、U 组比 B 组低不到 50 个点，才算确认。B 组本身不到 50% 时判为无法判断。U 组通常也会低一些：输入变了，评审也有噪声，所以要留出这 50 个点的余量。
 
 要注意：
 
@@ -76,7 +81,16 @@ node src/cli.ts ablate <trajectory.jsonl> --segment <段号> --rule <污染类�
 
 ## 输入格式
 
-目前只有一个采集器，读 `role-action-agent` 的 `trajectory.jsonl`：每行一个 JSON 事件。
+分析核心要的是每次模型调用的完整请求体和回复。请求体必须是 Anthropic Messages 格式（`system`、`messages`、可选的 `tools`），因为分段、按段删改和消融重发都按这个结构做。
+
+目前只带了一个读取器（代码里叫采集器），读的是一种 JSONL 日志：每行一个事件，请求和回复各一行。这个格式来自我们内部一个 agent 项目的运行日志，[示例轨迹](../examples/demo/trajectory.jsonl)就是这个格式。最小的样子：
+
+```jsonl
+{"event":"request-payload","operationId":"op-1","requestIndex":0,"index":0,"purpose":"draft-reply","sequence":1,"input":{"model":"…","system":"…","messages":[{"role":"user","content":"…"}]}}
+{"event":"response","operationId":"op-1","requestIndex":0,"index":0,"sequence":2,"output":{"rawText":"…","toolCalls":[]}}
+```
+
+如果你能把自己的日志导出成这两种事件，就不用写代码。字段含义：
 
 | 事件 | 用到的字段 | 用途 |
 |---|---|---|
@@ -86,15 +100,32 @@ node src/cli.ts ablate <trajectory.jsonl> --segment <段号> --rule <污染类�
 
 请求和回复按 `operationId + requestIndex + index` 配对。不是合法 JSON 的行会跳过并计数。
 
-接入别的格式要写一个采集器，产出 `src/types.ts` 里的 `Run`。分析核心只认这个结构，参考 `src/collect/trajectory.ts`。
+### 接入别的格式
+
+导不成上面的格式时，写一个采集器：一个函数，读你的日志，返回一个 `Run`。现有的那个约 150 行，在 `src/collect/trajectory.ts`。`Run` 的结构：
+
+```ts
+interface Run   { id: string; origin: string; stages: Stage[]; edges: [] }
+interface Stage {
+  id: string                 // 如 's1'，按发生先后
+  name: string               // 给人看的名字
+  request?: object           // 原始请求体（Anthropic Messages 格式）；没有它就不能消融
+  segments: Segment[]        // 用 segmentsOfRequest(id, request) 从请求体切出来
+  output: string             // 回复里的全部文本，含工具调用参数
+  outputParts: string[]
+  meta: Record<string, string | number | null>   // 至少给 sequence，用来排序
+}
+```
+
+分段不用自己做，调 `segmentsOfRequest` 就行。请求体不是 Anthropic 格式（比如 OpenAI Chat Completions）时，要先转成这个格式；转换后诊断可用，但消融重发走的也是 Anthropic 格式的接口。
 
 ## 报告怎么读
 
-报告分五节：结论、各环节概览、嫌疑清单、冗余、没有检查的。
+报告分六节：结论、各环节概览、嫌疑清单、冗余、没有检查的、怎么读。样子见[示例报告](../examples/demo/report.md)。
 
 **环节和段**
 
-- 环节是一次模型调用。有请求记录的编号 `s1`、`s2`……，「仅入参」的编号 `a1`……。
+- 环节是一次模型调用。有请求记录的编号 `s1`、`s2`……。有些步骤的日志只记了函数入参和返回值、没有记实际发给模型的请求，这种叫「仅入参」环节，编号 `a1`……，能检查但不能消融。
 - 段是送进这次调用的一段输入，段号形如 `s1.2`。标签写明它在请求里的位置，如 `user[0] › input.items[2]`。
 
 **分数**
@@ -106,7 +137,7 @@ node src/cli.ts ablate <trajectory.jsonl> --segment <段号> --rule <污染类�
 | 状态 | 含义 | 进结论区 |
 |---|---|---|
 | 已传染 | 输入段和输出都命中 | 是 |
-| 待核实 | 两头都命中，但评审不可靠：规则标了 `suspect_only`（评审缺业务信息），或「仅入参」环节（看不到提示词） | 否 |
+| 待核实 | 两头都命中，但评审缺少判断依据：这类污染标了 `suspect_only`（内置的只有示例照抄），或环节是「仅入参」的（看不到提示词） | 否 |
 | 嫌疑 | 只有输入段命中 | 否 |
 
 **来源**
@@ -118,6 +149,26 @@ node src/cli.ts ablate <trajectory.jsonl> --segment <段号> --rule <污染类�
 - 开头是「证据原句」表示按那一句找到的，是「这段内容」表示按整段内容重合找到的。
 
 来源只说明文字从哪来，不证明较晚环节的症状是较早环节传下来的。
+
+## 内置的污染定义
+
+九类，都在 `pollutions/builtin.yml`。收录标准：不需要业务知识就能判断，而且只看一个输入段和一份输出就能判断。
+
+| id | 名称 | 怎么查 |
+|---|---|---|
+| `instruction-conflict` | 夹带指令 | 词句 + 评审，对照输出 |
+| `unverified-upstream` | 推测被当成事实 | 评审，对照输出 |
+| `tool-failure-ignored` | 工具失败被当成正常结果 | 词句 + 评审，对照输出 |
+| `superseded-info` | 已被更正的信息仍被采用 | 词句 + 评审，对照输出 |
+| `truncated-input` | 输入被截断 | 只查带截断标记的段：词句命中后再评审，对照输出 |
+| `ai-tone` | AI 味文风 | 词句 + 评审 |
+| `unfilled-placeholder` | 占位符没有替换 | 词句 |
+| `meta-residue` | 元话语与格式残留 | 词句 |
+| `example-leak` | 示例照抄 | 原文重合，只报待核实 |
+
+「对照输出」的意思是：先找出像污染源的输入段，再把它和输出放在一起，判断输出是否真的被它带偏。输入里有一条报错不算问题，输出无视了这条报错才算。
+
+有几类常见问题没有内置，因为现在的办法判断不了：两个输入段之间互相矛盾（评审一次只看一段）、没有截断标记的截断（工具自己会把长内容切成片来评审，片的边界和真正的截断分不开）、检索到的内容和任务无关（要知道任务要什么）、输出的语言或格式跑偏（要知道期望的格式）。后两类可以按你的业务写进 `custom.yml`。
 
 ## 写业务自己的污染定义
 
@@ -159,6 +210,7 @@ node src/cli.ts ablate <trajectory.jsonl> --segment <段号> --rule <污染类�
 | `skip_sources` | 这些来源的段不检查。可选值见 `src/types.ts` 的 `SourceKind` |
 | `relation` | `true` 表示症状单看输出判断不了，要对照嫌疑输入段。如「输出照做了素材里夹带的指令」 |
 | `suspect_only` | `true` 表示这类污染评审缺业务信息，两头命中也只报「待核实」 |
+| `phrases_gate` | `true` 表示只有先被 `phrases` 命中的段才交给评审。用于「有明确标记才算」的污染 |
 
 `custom.example.yml` 里有一个完整的例子「角色串台」：多角色 agent 里，别的角色的私有信息混进了当前角色的素材。它带着 `suspect_only: true`，因为评审不知道每个角色该知道什么；你能在 `in_source` 里写清知情范围的话，就去掉这一项。
 
@@ -180,3 +232,4 @@ node src/cli.ts ablate <trajectory.jsonl> --segment <段号> --rule <污染类�
 | `src/cli.ts` | 命令行入口 |
 | `src/edges.ts`、`src/provenance.ts`、`src/text.ts` | 原文重合连边、逐行出处、文本度量 |
 | `test/core.test.ts` | 回归测试 |
+| `eval/samples.ts`、`eval/run.ts` | 评审可靠性的评测样本和脚本 |

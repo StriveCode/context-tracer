@@ -76,13 +76,17 @@ test('来源追踪：区分上游写出的与外部给的', () => {
   assert.deepEqual(originOf(run, 1, seg, '守卫已经被收买，今晚不会巡逻'), { kind: 'produced', stageId: 's1', by: 'quote' })
   assert.deepEqual(originOf(run, 1, seg, '粮仓在三天前的大火里烧毁'), { kind: 'given', stageId: 's1', by: 'quote' })
   assert.equal(originOf(run, 1, seg, undefined).kind, 'produced')
+  // 上游只是原样转述了它自己收到的外部材料：源头算外部材料，并记下转述的环节。
+  const relayRun = { ...run, stages: [stage('s1', given, `转述：${given}`), stage('s2', `转述：${given}`, '好的')] }
+  const relayed = relayRun.stages[1].segments.find(s => s.source === 'user')!
+  assert.deepEqual(originOf(relayRun, 1, relayed, '粮仓在三天前的大火里烧毁'), { kind: 'given', stageId: 's1', by: 'quote', relay: 's1' })
 })
 
 test('内置污染定义能加载，且不含依赖业务知识的规则', () => {
   const rules = loadRules()
-  assert.equal(rules.length, 5)
+  assert.equal(rules.length, 9)
   assert.equal(rules.find(r => r.id === 'persona-bleed'), undefined)
-  assert.ok(rules.every(r => !r.suspect_only))
+  assert.deepEqual(rules.filter(r => r.suspect_only).map(r => r.id), ['example-leak'])
 })
 
 const cli = (args: string[]) => spawnSync(process.execPath, ['src/cli.ts', ...args], { encoding: 'utf8', env: { ...process.env, TRACER_BASE_URL: '', TRACER_API_KEY: '' } })

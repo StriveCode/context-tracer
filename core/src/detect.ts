@@ -85,7 +85,10 @@ function merge(a: RuleScore | undefined, b: RuleScore | undefined): RuleScore | 
   if (!a) return b
   if (!b) return a
   const top = b.score > a.score ? b : a
-  return { score: top.score, evidence: [...new Set([...a.evidence, ...b.evidence])].slice(0, 4), methods: [...new Set([...a.methods, ...b.methods])] }
+  const rest = top === a ? b : a
+  // 分高的那一方的证据排前面；同分时评审的证据比词句匹配截出来的片段完整，评审在前。
+  const [first, second] = a.score === b.score && a.methods.includes('词句') ? [b, a] : [top, rest]
+  return { score: top.score, evidence: [...new Set([...first.evidence, ...second.evidence])].slice(0, 4), methods: [...new Set([...a.methods, ...b.methods])] }
 }
 
 function judgeOpts(opts: DetectOptions, side: JudgeOptions['side'], duty: string): JudgeOptions {
@@ -164,6 +167,8 @@ export async function detectStage(stage: Stage, rules: PollutionRule[], opts: De
   const effect = new Map<string, RuleScore | undefined>()
   const key = (ruleId: string, segId: string) => `${ruleId}|${segId}`
   const eligible = (rule: PollutionRule, seg: Segment) => !rule.skip_sources?.includes(seg.source)
+  /** 这条规则要不要把这一段交给评审：带 phrases_gate 的规则只评词句已经命中的段。 */
+  const judged = (rule: PollutionRule, seg: Segment) => eligible(rule, seg) && (!rule.phrases_gate || source.has(key(rule.id, seg.id)))
 
   for (const rule of rules) {
     for (const seg of stage.segments) {
@@ -189,7 +194,7 @@ export async function detectStage(stage: Stage, rules: PollutionRule[], opts: De
   const judgeRules = opts.useJudge ? rules.filter(r => r.detect.includes('judge') && (r.relation || (output[r.id]?.score ?? 0) >= HIT)) : []
   let judgeItems = 0
   if (judgeRules.length > 0) {
-    const segs = stage.segments.filter(seg => seg.text.trim().length >= 12 && judgeRules.some(r => eligible(r, seg)))
+    const segs = stage.segments.filter(seg => seg.text.trim().length >= 12 && judgeRules.some(r => judged(r, seg)))
     // 同一职责下评过的文本不再评：多轮对话里只有新增的段要花钱，共用的系统指令只评一次。
     const memoKey = (text: string) => `${duty}\u0000${judgeRules.map(r => r.id).join(',')}\u0000${text}`
     const fresh = segs.filter(s => !sourceMemo.has(memoKey(s.text)))
@@ -210,7 +215,7 @@ export async function detectStage(stage: Stage, rules: PollutionRule[], opts: De
     }
     for (const seg of segs) {
       for (const rule of judgeRules) {
-        if (!eligible(rule, seg)) continue
+        if (!judged(rule, seg)) continue
         const j = fromJudge(sourceMemo.get(memoKey(seg.text))?.[rule.id])
         if (j) source.set(key(rule.id, seg.id), merge(source.get(key(rule.id, seg.id)), j)!)
       }

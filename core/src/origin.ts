@@ -11,6 +11,8 @@ export interface SegmentOrigin {
   stageId: string
   /** quote：按证据原句逐字找到的；overlap：证据原句找不到，按整段内容重合度找到的。 */
   by: 'quote' | 'overlap'
+  /** given 且这段文字是经某个上游环节的输出原样转述过来的：那个环节的编号。 */
+  relay?: string
 }
 
 const squash = (t: string) => t.replace(/\s+/g, '').replace(/…$/, '')
@@ -26,8 +28,10 @@ export function originOf(run: Run, stageIndex: number, seg: Segment, evidence: s
   const needle = evidence ? squash(evidence) : ''
   if (needle.length >= MIN_QUOTE && squash(seg.text).includes(needle)) {
     const producer = earlier.find(s => squash(s.output).includes(needle))
-    if (producer) return { kind: 'produced', stageId: producer.id, by: 'quote' }
     const first = earlier.find(s => s.segments.some(g => g.source !== 'system' && squash(g.text).includes(needle)))
+    // 上游环节的输出里有这句话，但它的输入里也有：它只是原样转述，真正的源头是更早带进来的外部材料。
+    if (producer && first && earlier.indexOf(first) <= earlier.indexOf(producer)) return { kind: 'given', stageId: first.id, by: 'quote', relay: producer.id }
+    if (producer) return { kind: 'produced', stageId: producer.id, by: 'quote' }
     return { kind: 'given', stageId: first?.id ?? run.stages[stageIndex].id, by: 'quote' }
   }
   const units = unitsOf(seg.text).map(u => grams(u)).filter(g => g.size > 0)

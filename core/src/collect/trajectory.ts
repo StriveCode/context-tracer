@@ -1,5 +1,5 @@
 /**
- * role-action-agent 本地轨迹（trajectory.jsonl）采集器。
+ * JSONL 运行日志（trajectory.jsonl）采集器。格式说明见 core/README.md「输入格式」。
  * request-payload 事件是实际请求体（Anthropic Messages 格式），response 事件是回复；
  * 两者按 operationId + requestIndex + index 配对。
  */

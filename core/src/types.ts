@@ -79,6 +79,8 @@ export interface PollutionRule {
   severity: 'high' | 'medium' | 'low'
   skip_sources?: SourceKind[]
   phrases_on_output?: boolean
+  /** 只有先被 phrases 命中的输入段才交给评审。用于「有明确标记才算」的污染，免得评审把正常内容误判成污染源。 */
+  phrases_gate?: boolean
   /** 症状要对照嫌疑输入段才能判断。 */
   relation?: boolean
   /** 评审缺少业务信息、无法可靠下结论的规则：两头都命中也只报「待核实」，不进结论区。业务方在 custom.yml 里补全定义后可关掉。 */

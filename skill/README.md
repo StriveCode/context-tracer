@@ -13,7 +13,7 @@ skill 本身只有一份说明：[`agent-context-trace/SKILL.md`](agent-context-
 
 ## 它不让 agent 做什么
 
-这些写在 SKILL.md 的「约束」里，是这个 skill 存在的一半理由：
+这些写在 SKILL.md 的「约束」里，和上面的步骤同样重要：
 
 - 不直接读轨迹文件。轨迹很大，而且可能含不能外传的内容。
 - 不自己找模型接口密钥，不读取或打印存密钥的文件。
@@ -25,7 +25,7 @@ skill 本身只有一份说明：[`agent-context-trace/SKILL.md`](agent-context-
 skill 依赖仓库里的 `core/`，所以要保留整个仓库，不能只拷走 SKILL.md。
 
 ```bash
-git clone <本仓库地址> ~/tools/context-tracer
+git clone https://github.com/StriveCode/context-tracer ~/tools/context-tracer
 cd ~/tools/context-tracer/core && npm install
 ```
 
@@ -47,7 +47,9 @@ ln -s ~/tools/context-tracer/skill/agent-context-trace ~/.claude/skills/agent-co
 
 ## 验证情况
 
-让一个没有任何背景的 agent 只凭 SKILL.md 处理一份被人为注入了一句改写指令的轨迹：它正确指回了注入点，跑了消融并如实转述了「确认」，还自己判断出报告里另一处「已传染」是误报。它在过程中记下的 28 处卡点，主要的已经改进说明和报告里。改完之后的说明没有再试第二遍。
+让一个没有任何背景的 agent 只凭 SKILL.md 处理一份被人为注入了一句改写指令的轨迹：它正确指回了注入点，跑了消融并如实转述了「确认」，还自己判断出报告里另一处「已传染」是误报。它在过程中记下了 28 处卡点，主要的问题已经在说明和报告里改掉。
+
+要注意：验证的是修改之前的版本，只做过这一次。之后说明、报告格式和内置污染定义都改过，没有再让新的 agent 走第二遍。
 
 ## 改这个 skill 的时候
 

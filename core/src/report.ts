@@ -38,6 +38,7 @@ function originText(run: Run, stage: Stage, s: Suspect): string {
   const name = (id: string) => `${id} ${run.stages.find(x => x.id === id)?.name ?? ''}`.trim()
   const what = o.by === 'quote' ? '证据原句' : '这段内容'
   if (o.kind === 'produced') return `${what}最早由 ${name(o.stageId)} 写出`
+  if (o.relay) return `${what}是外部材料，最早作为输入出现在 ${name(o.stageId)}，经 ${name(o.relay)} 的输出原样转述到这里`
   return o.stageId === stage.id ? `${what}没有在任何更早的环节出现过，是本环节首次带入的外部材料` : `${what}不是任何环节写出的，最早作为输入出现在 ${name(o.stageId)}`
 }
 
@@ -59,22 +60,19 @@ export function renderReport(run: Run, results: StageResult[], info: { judged: b
     for (const { r, s, more } of infected.slice(0, 5)) {
       lines.push(`- ${r.stage.id} ${r.stage.name}：${s.ruleName}（${s.ruleId}），源头段「${s.label}」（段号 ${s.segmentId}）${more > 0 ? `，同环节另有 ${more} 段同类命中` : ''}。`, `  - 输入证据：${cell(s.sourceScore.evidence[0] ?? '无')}`, `  - 输出证据：${cell(s.outputScore?.evidence[0] ?? '无')}`, `  - 来源：${cell(originText(run, r.stage, s))}`)
     }
-    lines.push('', '这些是相关性证据：输入段像污染源，且评审认为输出出现了对应症状。它不等于因果，也可能是误报（评审不了解业务，会把按设计应有的内容当成问题）。逐条对照证据原文判断；要确认因果，对该段做消融（见文末）。')
-    lines.push('', '「来源」回答的是这段文字最早从哪来：由哪个上游环节写出，还是外部给的材料。它靠原文逐字比对得出，改写过的内容追不到。它不证明较晚环节的症状是由较早环节传下来的。')
+    lines.push('', '以上是相关性，不是因果，也可能是误报。逐条对照证据判断；要确认某一处，对它做消融。各栏的含义见文末「怎么读」。')
   }
   const unconfirmed = groupsOf('unconfirmed').map(({ r, s }) => `${r.stage.id}（${s.ruleName}）`)
-  if (unconfirmed.length > 0) lines.push('', `另有 ${unconfirmed.length} 处「待核实」：${unconfirmed.slice(0, 8).join('、')}${unconfirmed.length > 8 ? ' 等' : ''}。两种情况会标成待核实：污染定义里标了 suspect_only 的类型（评审缺业务信息，只能猜）；名称带「仅入参」的环节（看不到它的提示词，无法判断输出是不是按设计）。它们不算进结论；见「嫌疑清单」，自己对照证据核实。`)
-  lines.push('', '同一段文字（例如每轮都带着的人物卡小节）会在多个环节重复命中，嫌疑清单里逐环节各列一行。')
-  lines.push('', '读法：分数 0–3，0 没有，1 有迹象但不确定，2 明确存在，3 严重。达到 2 才算命中。「输入分」是这段输入像不像污染源，「输出分」是输出有没有对应症状。「已传染」= 两头都命中；「待核实」= 两头都命中，但缺业务信息或看不到提示词，评审不可靠；「嫌疑」= 只有输入段命中。')
+  if (unconfirmed.length > 0) lines.push('', `另有 ${unconfirmed.length} 处「待核实」：${unconfirmed.slice(0, 8).join('、')}${unconfirmed.length > 8 ? ' 等' : ''}。它们两头都命中，但评审缺少判断依据，没有算进结论；见「嫌疑清单」。`)
   let argOnly = 0
-  lines.push('', '## 各环节概览', '', '| 环节 | 名称 | 输入约 token | 段数 | 已传染 | 待核实 | 嫌疑 | 输出单看的文风分 |', '|---|---|---|---|---|---|---|---|')
+  lines.push('', '## 各环节概览', '', '| 环节 | 名称 | 输入约 token | 段数 | 已传染 | 待核实 | 嫌疑 | 只看输出的文风分 |', '|---|---|---|---|---|---|---|---|')
   for (const r of results) {
     const tokens = r.stage.segments.reduce((n, s) => n + estimateTokens(s.text), 0)
     const style = Object.entries(r.output).filter(([, v]) => v.score > 0).map(([k, v]) => `${k} ${v.score}`).join('，') || '无'
     if (r.stage.meta.argOnly) argOnly++
     lines.push(`| ${r.stage.id} | ${cell(r.stage.name)} | ${tokens} | ${r.stage.segments.length} | ${r.suspects.filter(s => s.status === 'infected').length} | ${r.suspects.filter(s => s.status === 'unconfirmed').length} | ${r.suspects.filter(s => s.status === 'suspect').length} | ${style} |`)
   }
-  lines.push('', '「输出单看的文风分」是不对照任何输入、只看输出本身得到的分（如 ai-tone 2 表示输出读起来有 AI 味）。名称带「仅入参」的环节，轨迹里没有记录实际发给模型的请求，输入只是该步骤的入参。', '', '## 嫌疑清单', '')
+  lines.push('', '## 嫌疑清单', '')
   const withSuspects = results.filter(r => r.suspects.length > 0)
   if (withSuspects.length === 0) lines.push('无。')
   for (const r of withSuspects) {
@@ -99,7 +97,17 @@ export function renderReport(run: Run, results: StageResult[], info: { judged: b
   if (info.badLines) lines.push(`- 轨迹里有 ${info.badLines} 行不是合法 JSON，已跳过；文件可能被截断。`)
   if (info.judgeMissed) lines.push(`- ${info.judgeMissed} 个输入段评审没有返回分数（补评一次后仍然没有），这些段没有检查。`)
   for (const f of info.failed ?? []) lines.push(`- ${f.stage} 检测失败，没有结果：${f.error}`)
-  lines.push('- 没有做消融重跑，所有「已传染」都只是相关性。要确认某一处，用 cli.ts 的 ablate 子命令（`ablate <轨迹> --segment <段号> --rule <类型 id> --out <目录>`），会把该环节重发约 30 次；结果另写一份消融报告，不会更新本报告。', argOnly ? `- ${argOnly} 个环节（名称带「仅入参」）没有记录请求体：能看它的入参和输出，看不到实际的提示词，也不能做消融。` : '- 轨迹里没有发现缺请求体的模型步骤。', '')
+  lines.push('- 没有做消融重跑，所有「已传染」都只是相关性。要确认某一处，用 cli.ts 的 ablate 子命令（`ablate <轨迹> --segment <段号> --rule <类型 id> --out <目录>`），它把该环节重发 30 次、再评审 30 次，共约 60 次模型调用；结果另写一份消融报告，不会更新本报告。', argOnly ? `- ${argOnly} 个环节（名称带「仅入参」）没有记录请求体：能看它的入参和输出，看不到实际的提示词，也不能做消融。` : '- 轨迹里没有发现缺请求体的模型步骤。', '')
+  lines.push('## 怎么读', '',
+    '- **环节**：一次模型调用，按发生先后排列。名称带「仅入参」的环节，轨迹里没有记录实际发给模型的请求，只有该步骤的入参和输出。',
+    '- **段**：送进这次调用的一段输入。「输入段」一栏是它在请求里的位置，「段号」用于消融。',
+    '- **分数**：0 到 3。0 没有，1 有迹象但不确定，2 明确存在，3 严重。达到 2 算命中。「输入分」是这段输入像不像污染源，「输出分」是输出有没有对应症状。',
+    '- **已传染**：输入段和输出都命中。这是相关性：评审不了解业务，会把按设计应有的内容当成问题。',
+    '- **待核实**：两头都命中，但评审缺少判断依据。两种情况：这类污染在定义里标了只报待核实（如示例照抄，只能看出原文重合，看不出该不该重合）；或者环节是「仅入参」的，看不到它的提示词。',
+    '- **嫌疑**：只有输入段命中，输出没有对应症状。',
+    '- **来源**：这段文字最早从哪来，由哪个上游环节写出，还是外部给的材料。靠原文逐字比对，改写过的内容追不到。它不证明较晚环节的症状是较早环节传下来的。',
+    '- **只看输出的文风分**：不对照任何输入、只看输出本身得到的分。',
+    '- 同一段文字（例如每轮都带着的背景资料）会在多个环节重复命中，嫌疑清单里逐环节各列一行。', '')
   if (info.judged) lines.push(`本次诊断新发模型调用 ${info.calls} 次（含 1 次接口可用性检查），输入约 ${info.inputTokens} token，输出约 ${info.outputTokens} token。${info.cachedHits ? `另有 ${info.cachedHits} 次直接取自本地缓存（TRACER_CACHE_DIR），没有重新调用。` : ''}`, '')
   return lines.join('\n')
 }

@@ -37,7 +37,7 @@ const configured = Boolean(process.env.TRACER_BASE_URL && process.env.TRACER_API
 const useJudge = !args.includes('--no-judge') && configured
 
 const { run, unpaired, badLines } = collectTrajectory(file)
-if (run.stages.length === 0) fail(`${file} 里没有找到模型请求（request-payload 事件）。${badLines ? `有 ${badLines} 行不是合法 JSON。` : ''}请确认这是 role-action-agent 的 trajectory.jsonl。`)
+if (run.stages.length === 0) fail(`${file} 里没有找到模型请求（request-payload 事件）。${badLines ? `有 ${badLines} 行不是合法 JSON。` : ''}请确认文件格式，见 core/README.md「输入格式」。`)
 if (badLines) console.error(`注意：跳过了 ${badLines} 行不合法的 JSON。`)
 if (unpaired) console.error(`注意：${unpaired} 个请求没有配到回复，这些环节的输出为空，无法判断是否传染。`)
 
