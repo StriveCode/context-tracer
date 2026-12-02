@@ -63,7 +63,7 @@ export function renderReport(run: Run, results: StageResult[], info: { judged: b
     lines.push('', '「来源」回答的是这段文字最早从哪来：由哪个上游环节写出，还是外部给的材料。它靠原文逐字比对得出，改写过的内容追不到。它不证明较晚环节的症状是由较早环节传下来的。')
   }
   const unconfirmed = groupsOf('unconfirmed').map(({ r, s }) => `${r.stage.id}（${s.ruleName}）`)
-  if (unconfirmed.length > 0) lines.push('', `另有 ${unconfirmed.length} 处「待核实」：${unconfirmed.slice(0, 8).join('、')}${unconfirmed.length > 8 ? ' 等' : ''}。两种情况会标成待核实：角色串台（要知道业务上谁该知道什么才能判断，评审只能猜）；名称带「仅入参」的环节（看不到它的提示词，无法判断输出是不是按设计）。它们不算进结论；见「嫌疑清单」，自己对照证据核实。`)
+  if (unconfirmed.length > 0) lines.push('', `另有 ${unconfirmed.length} 处「待核实」：${unconfirmed.slice(0, 8).join('、')}${unconfirmed.length > 8 ? ' 等' : ''}。两种情况会标成待核实：污染定义里标了 suspect_only 的类型（评审缺业务信息，只能猜）；名称带「仅入参」的环节（看不到它的提示词，无法判断输出是不是按设计）。它们不算进结论；见「嫌疑清单」，自己对照证据核实。`)
   lines.push('', '同一段文字（例如每轮都带着的人物卡小节）会在多个环节重复命中，嫌疑清单里逐环节各列一行。')
   lines.push('', '读法：分数 0–3，0 没有，1 有迹象但不确定，2 明确存在，3 严重。达到 2 才算命中。「输入分」是这段输入像不像污染源，「输出分」是输出有没有对应症状。「已传染」= 两头都命中；「待核实」= 两头都命中，但缺业务信息或看不到提示词，评审不可靠；「嫌疑」= 只有输入段命中。')
   let argOnly = 0
@@ -94,7 +94,7 @@ export function renderReport(run: Run, results: StageResult[], info: { judged: b
   lines.push(dups.length ? dups.join('\n') : '没有发现同一环节内重复的大段。')
   lines.push('', '是否「稀释了核心指令」本报告不下结论：它取决于哪些是核心要求，需要你指认后做消融。', '')
   lines.push('## 没有检查的', '')
-  if (!info.judged) lines.push('- 没有配置模型接口，评审类检测全部跳过：指令冲突、上游结论未验证、角色串台没有检查；AI 味只按词句匹配。')
+  if (!info.judged) lines.push('- 没有配置模型接口，评审类检测全部跳过：指令冲突、上游结论未验证等没有检查；AI 味只按词句匹配。')
   if (info.unpaired) lines.push(`- ${info.unpaired} 个请求在轨迹里没有配到回复，这些环节无法判断是否传染。`)
   if (info.badLines) lines.push(`- 轨迹里有 ${info.badLines} 行不是合法 JSON，已跳过；文件可能被截断。`)
   if (info.judgeMissed) lines.push(`- ${info.judgeMissed} 个输入段评审没有返回分数（补评一次后仍然没有），这些段没有检查。`)

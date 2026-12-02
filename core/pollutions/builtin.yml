@@ -16,6 +16,8 @@
 #   severity  high / medium / low，决定报告里的排序
 #   skip_sources  这些来源的输入段不检查（如系统指令里出现祈使句是正常的）
 #   phrases_on_output  phrases 是否也用来检查输出，默认 true
+#   suspect_only  true 表示这类污染要有业务知识才能判断，评审只能猜：两头命中也只报「待核实」，不进结论区。
+#             内置定义都不带这一项；例子见 custom.example.yml 里的「角色串台」。
 #   relation  true 表示这类污染的症状单看输出判断不了，要把输出和嫌疑输入段放在一起看
 #             （如「输出照做了素材里夹带的指令」）。这类规则先评输入段，命中的再逐段对照输出。
 
@@ -91,19 +93,4 @@
     - 作为(一个)?(AI|人工智能|语言模型)
     - "```(json)?\\s*$"
     - <think>|</think>
-  severity: medium
-
-- id: persona-bleed
-  name: 角色串台
-  definition: 属于别的角色、别的会话或别的任务的私有信息和人设，混进了当前环节的素材。
-  in_source: 素材里出现了当前角色不该看到的东西，例如明确标着属于另一个角色的内心、私有备忘、私语，另一个角色的人设（「你是某某」），或与当前任务无关的另一段会话。一个环节按职责本来就要处理多个角色的材料时（如分发、裁决、转写），各角色的材料并列出现不算；公开可见的他人言行不算。
-  in_output: 输出用到了那份不该知道的信息，或者人称、口吻变成了另一个角色。输出的体例符合本环节系统指令的要求，不算。
-  detect: [judge]
-  relation: true
-  # 评审不知道每个角色该知道什么，两头命中也只报「待核实」。在 custom.yml 里用同 id 重写并写清知情范围后，把这一项去掉。
-  suspect_only: true
-  skip_sources: [system, instruction]
-  examples:
-    bad: 给角色 A 的素材里带着「【角色 B 的内心，仅 B 可见】……」，A 的输出说出了只有 B 才知道的事。
-    good: 给角色 A 的素材里只有 A 的人设和 A 在场时发生的对话。
   severity: medium

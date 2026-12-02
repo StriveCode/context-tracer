@@ -78,10 +78,11 @@ test('来源追踪：区分上游写出的与外部给的', () => {
   assert.equal(originOf(run, 1, seg, undefined).kind, 'produced')
 })
 
-test('内置污染定义能加载，角色串台只报待核实', () => {
+test('内置污染定义能加载，且不含依赖业务知识的规则', () => {
   const rules = loadRules()
-  assert.ok(rules.length >= 6)
-  assert.equal(rules.find(r => r.id === 'persona-bleed')?.suspect_only, true)
+  assert.equal(rules.length, 5)
+  assert.equal(rules.find(r => r.id === 'persona-bleed'), undefined)
+  assert.ok(rules.every(r => !r.suspect_only))
 })
 
 const cli = (args: string[]) => spawnSync(process.execPath, ['src/cli.ts', ...args], { encoding: 'utf8', env: { ...process.env, TRACER_BASE_URL: '', TRACER_API_KEY: '' } })

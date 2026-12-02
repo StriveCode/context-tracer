@@ -45,7 +45,7 @@ node src/cli.ts ablate <trajectory.jsonl> --segment s1.2 --rule instruction-conf
 
 ## 能查什么
 
-内置六类污染，定义在 [`core/pollutions/builtin.yml`](core/pollutions/builtin.yml)：
+内置五类污染，定义在 [`core/pollutions/builtin.yml`](core/pollutions/builtin.yml)：
 
 | id | 名称 | 含义 |
 |---|---|---|
@@ -54,9 +54,8 @@ node src/cli.ts ablate <trajectory.jsonl> --segment s1.2 --rule instruction-conf
 | `example-leak` | 示例照抄 | 示例里的具体内容被搬进输出 |
 | `unverified-upstream` | 上游结论未验证 | 上游的推测被下游当成事实 |
 | `meta-residue` | 元话语与格式残留 | 「好的，以下是……」之类混进正文 |
-| `persona-bleed` | 角色串台 | 别的角色或会话的私有信息混进素材 |
 
-内置定义只覆盖跨业务通用的情况。业务专属的污染写在 `core/pollutions/custom.yml`，同 id 覆盖内置，写法见 [core/README.md](core/README.md#写业务自己的污染定义)。
+内置定义只覆盖跨业务通用的情况。依赖业务知识才能判断的污染不内置，例如多角色 agent 的「角色串台」（要知道每个角色该知道什么），模板里给了它的写法。业务专属的污染写在 `core/pollutions/custom.yml`，同 id 覆盖内置，写法见 [core/README.md](core/README.md#写业务自己的污染定义)。
 
 ## 先看这几条限制
 

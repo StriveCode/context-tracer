@@ -194,7 +194,7 @@ export async function judge(items: JudgeItem[], rules: PollutionRule[], opts: Ju
 
 /**
  * 对照评审：把一个嫌疑输入段和若干份输出放在一起，判断每份输出在多大程度上受了这段内容的这类影响。
- * 关系类污染（指令冲突、未验证结论、角色串台）的症状只能这样判断。
+ * 关系类污染（指令冲突、未验证结论等）的症状只能这样判断。
  */
 export async function judgeEffect(rule: PollutionRule, segment: string, outputs: string[], opts: Omit<JudgeOptions, 'side'>): Promise<JudgeScore[]> {
   const out: JudgeScore[] = []
