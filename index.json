@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "title": { "en": "Context Tracer", "zh": "Context Tracer 插件索引" },
+  "description": {
+    "en": "Plugins from the context-tracer project.",
+    "zh": "context-tracer 项目的插件。"
+  },
+  "metadata": {
+    "categories": {
+      "debugging": { "title": { "en": "Debugging", "zh": "调试" } }
+    }
+  },
+  "plugins": [
+    {
+      "name": "dsh-plugin-context-tracer",
+      "title": { "en": "Context Tracer", "zh": "上下文诊断" },
+      "description": {
+        "en": "Adds /context-trace: diagnose the current session and point to the input that led the output astray, such as injected instructions, ignored tool failures, or guesses treated as facts. Early version.",
+        "zh": "提供 /context-trace 命令：诊断当前会话，指出哪一步的哪段输入可能把结果带偏了，例如素材里夹带的指令、被忽略的工具报错、被当成事实的推测。早期版本。"
+      },
+      "author": "StriveCode",
+      "homepage": "https://github.com/StriveCode/context-tracer/tree/main/plugin",
+      "repository": { "url": "https://github.com/StriveCode/context-tracer", "directory": "plugin" },
+      "metadata": {
+        "category": "debugging",
+        "keywords": ["context", "debugging", "prompt-injection", "diagnosis"]
+      },
+      "dist-tags": { "latest": "0.1.0" },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1796196095,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/StriveCode/context-tracer",
+            "commit": "4e17143e52c8ed6f63bc3340a555ed8111457292",
+            "path": "plugin"
+          },
+          "engines": { "dsh": ">=0.2.0" }
+        }
+      ]
+    }
+  ]
+}
