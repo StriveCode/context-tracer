@@ -1,11 +1,11 @@
 ---
-name: dq-agent-context-trace
+name: agent-context-trace
 description: "当多环节 agent 的结果不达预期，需要定位是哪个环节、哪一段输入把结果带偏时使用：检查长上下文里的污染源（AI 味文风、指令冲突、上游结论未验证、角色串台、元话语与格式残留、示例照抄）和重复的大段输入。输入是一次运行的 trajectory.jsonl。"
 ---
 
 定位一次 agent 运行里最早出问题的环节和输入段。
 
-约定：`<tool-root>` = 本仓库的 `core/` 目录（含 `src/cli.ts`、`pollutions/`）。本文件在 `skill/dq-agent-context-trace/` 下，所以 `<tool-root>` 是它往上两级再进 `core/`。
+约定：`<tool-root>` = 本仓库的 `core/` 目录（含 `src/cli.ts`、`pollutions/`）。本文件在 `skill/agent-context-trace/` 下，所以 `<tool-root>` 是它往上两级再进 `core/`。
 
 ## 约束
 

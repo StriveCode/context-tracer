@@ -1,8 +1,8 @@
-# skill：dq-agent-context-trace
+# skill：agent-context-trace
 
 一个通用 skill。装上之后，agent 在用户说「这次运行结果不对，帮我查是哪一步带偏的」时，会按固定步骤跑诊断、读报告、向用户说明，必要时做消融确认。
 
-skill 本身只有一份说明：[`dq-agent-context-trace/SKILL.md`](dq-agent-context-trace/SKILL.md)。实际干活的是 [`core/`](../core/README.md) 里的命令行，skill 通过 `<tool-root>` 指向它。
+skill 本身只有一份说明：[`agent-context-trace/SKILL.md`](agent-context-trace/SKILL.md)。实际干活的是 [`core/`](../core/README.md) 里的命令行，skill 通过 `<tool-root>` 指向它。
 
 ## 它让 agent 做什么
 
@@ -32,7 +32,7 @@ cd ~/tools/context-tracer/core && npm install
 然后让 agent 能发现这个 skill。以 Claude Code 为例，把 skill 目录链接到 skills 目录：
 
 ```bash
-ln -s ~/tools/context-tracer/skill/dq-agent-context-trace ~/.claude/skills/dq-agent-context-trace
+ln -s ~/tools/context-tracer/skill/agent-context-trace ~/.claude/skills/agent-context-trace
 ```
 
 用链接而不是拷贝。SKILL.md 按「往上两级再进 `core/`」找工具，这个相对位置要保持；如果你的 agent 不跟随链接解析路径，就在 SKILL.md 里把 `<tool-root>` 改成 `core/` 的绝对路径。
