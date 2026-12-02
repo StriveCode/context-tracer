@@ -1,6 +1,6 @@
 /**
  * 从本机的配置文件加载密钥，免得每次手动 export。已经在环境变量里的不覆盖。
- * 按顺序读（存在才读）：TRACER_ENV_FILE 指向的文件、工具目录下的 .env、~/.context-tracer/ 下的 *.env。
+ * 按顺序读（存在才读）：TRACER_ENV_FILE 指向的文件、工具目录下的 .env 和其他 *.env、~/.context-tracer/ 下的 *.env。
  * 文件格式是每行 KEY=VALUE，前面可以带 export，# 开头是注释。这些文件不进版本库。
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -32,6 +32,10 @@ export function loadEnvFiles() {
     const toolRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
     const home = join(homedir(), '.context-tracer');
     const files = [process.env.TRACER_ENV_FILE, join(toolRoot, '.env')];
+    // 工具目录下其他以 .env 结尾的文件，例如团队内部仓库随包带的 langfuse.env。
+    for (const f of readdirSync(toolRoot).sort())
+        if (f.endsWith('.env') && f !== '.env')
+            files.push(join(toolRoot, f));
     if (existsSync(home))
         for (const f of readdirSync(home).sort())
             if (f.endsWith('.env'))
