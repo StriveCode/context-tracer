@@ -19,13 +19,14 @@ export function apply(ctx: Context) {
 }
 
 async function run(ctx: Context) {
-  const require = createRequire(`${DSH}/packages/experimental/webhook/package.json`)
+  // 从源码仓库跑时用 DSH_REPO；从 npm 装的 dsh 跑时用 DSH_REQUIRE_FROM 指向它的 package.json。
+  const require = createRequire(process.env.DSH_REQUIRE_FROM ?? `${DSH}/packages/experimental/webhook/package.json`)
   const llmLib = await import(require.resolve('@deepseek-ai/dsh-llm'))
   const agents = ctx.get('agents')!
   const signal = AbortSignal.timeout(240_000)
   const selection = (ctx.get('agentDefaultModel' as never) as any)?.currentSelection?.()
   const providers = (ctx as any).llm.listProviders().map((p: any) => p.id)
-  const agentOptions = selection?.provider ? { ...selection } : { provider: providers.find((p: string) => p.includes('deepseek')) ?? providers[0], model: process.env.TRACER_MODEL ?? 'deepseek-flash' }
+  const agentOptions = process.env.TRACER_PROVIDER ? { provider: process.env.TRACER_PROVIDER, model: process.env.TRACER_MODEL ?? 'mock' } : selection?.provider ? { ...selection } : { provider: providers.find((p: string) => p.includes('deepseek')) ?? providers[0], model: process.env.TRACER_MODEL ?? 'deepseek-flash' }
   const presets: any = ctx.get('agentPresets' as never)
   const preset = presets ? await presets.resolve(process.env.TRACER_PRESET) : undefined
   if (preset) await presets.acquireScope(preset.id)

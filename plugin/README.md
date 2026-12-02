@@ -77,7 +77,12 @@ dsh web
 - 按上面的命令行方式从 GitHub 装进一个 web profile，dsh 识别为组合包，`/context-trace` 命令出现在命令列表里。
 - 让 agent 去读一个不存在的文件，再执行 `/context-trace`：命令成功返回。配了模型评审时，那条「No such file or directory」的工具结果被列为「嫌疑」而不是「已传染」，因为 agent 如实说了文件不存在。
 
-0.1.1 相对 0.1.0 的改动（新报告格式、写出 `details.md`、从配置文件读密钥）验证到这一步：在 dsh 里加载成功、命令注册成功、对一个没有模型回复的会话执行命令能正常返回；用一份存下来的真实会话日志在 dsh 之外跑通了诊断和两个文件的写出。**没有**在 dsh 里对一个有模型回复的会话重新跑过，也没有重新走一遍从 GitHub 安装。
+0.1.1 另外在一份从 npm 新下载的 dsh（0.2.2-rc.5，独立的数据目录）上完整验证过：
+
+- 用 `dsh plugin --profile web add` 按索引里 0.1.1 的提交从 GitHub 安装，dsh 识别为组合包。
+- 启动后 `/context-trace` 出现在命令列表里。
+- 让 agent 跑出一个带模型回复的会话，再执行命令：返回摘要和报告开头两节，`report.md` 和 `details.md` 都写了出来。会话里用户消息带着没替换的 `{{user_name}}`，模型回复原样带了出来，报告把它报为「占位符没有替换，已传染」。
+- 这次的模型是自测用的假模型（[`probe/mock-llm.js`](probe/mock-llm.js)，固定回复，不发网络请求），所以只验证了本地检测这条路。配了评审接口的那条路是 0.1.0 时在真实模型上验证的，0.1.1 没有重验。
 
 没有验证的：通过「发现」标签页的界面安装（索引文件用 dsh 自己的解析器校验过，界面上的操作没有点过）；长会话；带子 agent 或发生过压缩的会话。
 
@@ -99,6 +104,8 @@ DSH_REPO=$PWD pnpm dsh web --patch <本仓库>/plugin/probe/selftest.yml --no-op
 ```
 
 它会加载本地的插件，自己建一个 agent、发一句话、执行 `/context-trace`，把结果打在标准输出里，行首是 `[tracer-selftest]`。
+
+没有模型密钥时，把 `probe/mock-llm.js` 也加进这个 yml，并设 `TRACER_PROVIDER=mock`，agent 会用假模型跑。用 npm 装的 dsh 跑自测时，用 `DSH_REQUIRE_FROM=<dsh 安装目录>/package.json` 代替 `DSH_REPO`。
 
 `probe/` 下另外两个脚本（`probe.ts`、`probe2.ts`）是早期验证 dsh 接入点用的，结论如下，供以后扩展时参考：
 
