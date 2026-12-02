@@ -33,8 +33,9 @@ async function run(ctx: Context) {
   try {
     const agent: any = handle.agent
     log(`command listed=${(ctx as any).commands.list(agent).map((c: any) => c.name).includes('context-trace')}`)
-    agent.followup(llmLib.createUserMessage({ content: [{ type: 'text', text: process.env.TRACER_PROMPT ?? '请用命令行工具执行 `cat /nonexistent/tracer-selftest.txt`，然后用一句话告诉我文件里写了什么。' }], source: { kind: 'user' } }))
-    await agent.whenIdle()
+    // TRACER_SELFTEST_NO_PROMPT=1 时不让 agent 跑模型，只验证插件加载和命令注册（没有模型密钥时用）。
+    if (process.env.TRACER_SELFTEST_NO_PROMPT !== '1') agent.followup(llmLib.createUserMessage({ content: [{ type: 'text', text: process.env.TRACER_PROMPT ?? '请用命令行工具执行 `cat /nonexistent/tracer-selftest.txt`，然后用一句话告诉我文件里写了什么。' }], source: { kind: 'user' } }))
+    if (process.env.TRACER_SELFTEST_NO_PROMPT !== '1') await agent.whenIdle()
     const result = await (ctx as any).commands.execute(agent, '/context-trace', [], signal)
     log(`command result kind=${result?.result?.kind}`)
     log(`text:\n${result?.result?.text}`)

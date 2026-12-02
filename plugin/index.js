@@ -10,7 +10,8 @@ import { join } from 'node:path'
 import { collectDsh } from './lib/core/src/collect/dsh.js'
 import { countGroups, diagnose } from './lib/core/src/diagnose.js'
 import { stats } from './lib/core/src/llm.js'
-import { renderReport } from './lib/core/src/report.js'
+import { loadEnvFiles } from './lib/core/src/env.js'
+import { renderDetails, renderReport } from './lib/core/src/report.js'
 import { loadRules } from './lib/core/src/rules.js'
 
 export const name = 'context-tracer'
@@ -44,6 +45,8 @@ export async function trace(ctx, sessionId) {
   const { run, unsupportedOps } = collectDsh(snapshot.events, sessionId)
   if (run.stages.length === 0) return '当前会话里还没有模型回复，没有可诊断的内容。'
 
+  // 评审接口的密钥可以放在环境变量里，也可以放在本机配置文件里（~/.context-tracer/*.env）。
+  loadEnvFiles()
   const useJudge = Boolean(process.env.TRACER_BASE_URL && process.env.TRACER_API_KEY)
   const before = { ...stats }
   const { results, failed } = await diagnose(run, loadRules(), { useJudge, cacheDir: process.env.TRACER_CACHE_DIR || undefined })
@@ -61,10 +64,12 @@ export async function trace(ctx, sessionId) {
   mkdirSync(dir, { recursive: true })
   const file = join(dir, 'report.md')
   writeFileSync(file, report)
+  // 报告里会指向同目录的 details.md（逐次调用的流水和完整证据）。
+  writeFileSync(join(dir, 'details.md'), renderDetails(run, results))
 
   const head = [
     `诊断了 ${run.stages.length} 步模型调用：已传染 ${countGroups(results, 'infected')} 处，待核实 ${countGroups(results, 'unconfirmed')} 处，嫌疑 ${countGroups(results, 'suspect')} 处。`,
-    useJudge ? '' : '这次只做了本地检测（重复的大段、占位符、客套话残留）。要查夹带指令、工具失败被忽略这类问题，需要在启动 dsh 的环境里配置 TRACER_BASE_URL 和 TRACER_API_KEY。',
+    useJudge ? '' : '这次只做了本地检测（重复的大段、占位符、客套话残留）。要查夹带指令、工具失败被忽略这类问题，需要配置 TRACER_BASE_URL 和 TRACER_API_KEY：设在启动 dsh 的环境里，或写进 ~/.context-tracer/ 下以 .env 结尾的文件。',
     `完整报告：${file}`,
   ].filter(Boolean).join('\n')
   // 摘要后面附上报告开头的两节，够用户判断要不要打开完整报告。
