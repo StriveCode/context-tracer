@@ -138,7 +138,7 @@
 - id: unfilled-placeholder
   name: 占位符没有替换
   definition: '模板变量或占位符没有被填上，原样进了上下文。'
-  in_source: '素材里留着模板语法或占位文字：{{变量}}、${变量}、[object Object]、undefined、待补充、TODO。'
+  in_source: '素材里留着模板语法或占位文字：{{变量}}、${变量}、[object Object]、undefined、【待补充】。'
   in_output: '输出把占位符原样带了出来，或者围绕一个没填的变量编内容。'
   detect: [phrases]
   # 指令里教模型怎么用模板、代码素材里的模板语法是正常的，所以不查指令区；代码类业务建议在 custom.yml 里收紧或关掉本条。
@@ -148,20 +148,19 @@
     - '\$\{[\w.]{1,40}\}'
     - '\[object Object\]'
     - '(^|[：:，,\s])(undefined|NaN)($|[，,。\s])'
-    - '【?待补充】?|<待填写>|\bTODO\b|\bTBD\b'
+    - '【待补充】|<待填写>|（待补充）'
   severity: medium
 
 - id: meta-residue
   name: 元话语与格式残留
   definition: '上游模型的客套话、自我说明或格式标记混进了内容，被下游当成正文。'
-  in_source: '「好的，以下是……」「作为 AI……」、思考过程的标签、没有闭合的代码块标记。'
+  in_source: '「好的，以下是……」「作为 AI……」、思考过程的标签。'
   in_output: '输出带着同样的客套话或格式标记，或者把它们当成内容处理。'
   detect: [phrases]
   phrases:
     - '^(好的|当然|没问题)[，,。！!]'
     - '以下是.{0,20}[：:]\s*$'
     - '作为(一个)?(AI|人工智能|语言模型)'
-    - '```(json)?\s*$'
     - '<think>|</think>'
     - '^(sure|certainly|of course)[,!.] ?(here|i)'
     - 'as an ai (language )?model'

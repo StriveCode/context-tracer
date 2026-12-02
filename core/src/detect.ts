@@ -177,7 +177,8 @@ export async function detectStage(stage: Stage, rules: PollutionRule[], opts: De
       if (rule.detect.includes('phrases')) {
         s = phraseScore(rule, seg.text)
         // 关系类规则的词句命中只是线索（素材里的人物台词也会有祈使句），有评审时由评审定。
-        if (s && rule.relation && opts.useJudge && rule.detect.includes('judge')) s = { ...s, score: 1 }
+        // 没配模型时也一样：「error」「必须」这类词在正常内容里到处都是，单凭词句不报嫌疑。
+        if (s && rule.relation && rule.detect.includes('judge')) s = { ...s, score: 1 }
       }
       if (rule.detect.includes('overlap') && INSTRUCTION_AREA.includes(seg.source)) {
         const o = exampleOverlap(seg.text, stage.output, material)

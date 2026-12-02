@@ -1,8 +1,43 @@
 {
-  "name": "context-tracer-dsh-plugin",
-  "version": "0.0.1",
-  "description": "上下文诊断的 dsh 插件。目前只有验证接入点的探针，正式功能未实现。",
+  "name": "dsh-plugin-context-tracer",
+  "version": "0.1.0",
+  "description": "Find which part of a long agent context led the output astray: /context-trace diagnoses the current session.",
   "type": "module",
-  "private": true,
-  "dependencies": { "yaml": "^2.5.0" }
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "lib",
+    "locale",
+    "README.md"
+  ],
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/StriveCode/context-tracer.git",
+    "directory": "plugin"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "context",
+    "debugging",
+    "prompt-injection"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "node": ">=22.15",
+    "dsh": ">=0.2.0"
+  },
+  "dependencies": {
+    "yaml": "^2.5.0"
+  }
 }

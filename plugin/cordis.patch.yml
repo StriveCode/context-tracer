@@ -1,0 +1,3 @@
+- insert:
+    - id: context-tracer
+      name: 'dsh-plugin-context-tracer'

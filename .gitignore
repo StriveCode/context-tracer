@@ -10,3 +10,4 @@ plugin/probe/cordis.yml
 plugin/probe/cordis2.yml
 .env*
 .DS_Store
+plugin/probe/selftest.yml

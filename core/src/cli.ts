@@ -7,11 +7,12 @@
  */
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { collectDsh, isDshEvents, readDshEvents } from './collect/dsh.ts'
 import { collectTrajectory } from './collect/trajectory.ts'
-import { detectStage, dutyOf } from './detect.ts'
+import { countGroups as groupCount, diagnose } from './diagnose.ts'
 import { judgeStats } from './judge.ts'
 import { send, stats } from './llm.ts'
-import { renderReport, type StageResult } from './report.ts'
+import { renderReport } from './report.ts'
 import { loadRules } from './rules.ts'
 
 if (process.argv[2] === 'ablate') {
@@ -36,8 +37,19 @@ const outDir = resolve(outAt >= 0 ? args[outAt + 1] : 'out/report')
 const configured = Boolean(process.env.TRACER_BASE_URL && process.env.TRACER_API_KEY)
 const useJudge = !args.includes('--no-judge') && configured
 
-const { run, unpaired, badLines } = collectTrajectory(file)
-if (run.stages.length === 0) fail(`${file} 里没有找到模型请求（request-payload 事件）。${badLines ? `有 ${badLines} 行不是合法 JSON。` : ''}请确认文件格式，见 core/README.md「输入格式」。`)
+// 输入可以是 JSONL 运行日志，也可以是 DeepSeek Harness 的会话日志（session.v4.jsonl.zstd）。
+const dshEvents = readDshEvents(file)
+const fromDsh = isDshEvents(dshEvents.events)
+let unsupportedOps = 0
+let collected: { run: ReturnType<typeof collectTrajectory>['run']; unpaired: number; badLines: number }
+if (fromDsh) {
+  const d = collectDsh(dshEvents.events, file)
+  unsupportedOps = d.unsupportedOps
+  collected = { run: d.run, unpaired: 0, badLines: dshEvents.badLines }
+} else collected = collectTrajectory(file)
+const { run, unpaired, badLines } = collected
+if (unsupportedOps) console.error(`注意：会话里有 ${unsupportedOps} 处对话改写（如上下文压缩），重建出的输入可能和当时真实发出的请求有出入。`)
+if (run.stages.length === 0) fail(`${file} 里没有找到模型调用（JSONL 运行日志的 request-payload 事件，或 dsh 会话的 assistant/message 事件）。${badLines ? `有 ${badLines} 行不是合法 JSON。` : ''}请确认文件格式，见 core/README.md「输入格式」。`)
 if (badLines) console.error(`注意：跳过了 ${badLines} 行不合法的 JSON。`)
 if (unpaired) console.error(`注意：${unpaired} 个请求没有配到回复，这些环节的输出为空，无法判断是否传染。`)
 
@@ -59,30 +71,15 @@ if (useJudge) {
   console.error('注意：没有配置 TRACER_BASE_URL / TRACER_API_KEY，只跑本地检测。')
 }
 
-const groups = new Map<string, typeof run.stages>()
-for (const st of run.stages) groups.set(dutyOf(st), [...(groups.get(dutyOf(st)) ?? []), st])
-const results: StageResult[] = []
-const failed: { stage: string; error: string }[] = []
-let done = 0
-await Promise.all([...groups.values()].map(async stages => {
-  for (const stage of stages) {
-    try {
-      const det = await detectStage(stage, rules, { useJudge, cacheDir: process.env.TRACER_CACHE_DIR || undefined })
-      results.push({ stage, output: det.output, suspects: det.suspects })
-    } catch (e) {
-      // 单个环节失败不丢掉其余环节的结果。
-      failed.push({ stage: `${stage.id} ${stage.name}`, error: String(e instanceof Error ? e.message : e).slice(0, 200) })
-      results.push({ stage, output: {}, suspects: [] })
-    }
-    done++
-    console.error(`[${done}/${run.stages.length}] ${stage.id} ${stage.name}`)
-  }
-}))
-results.sort((a, b) => run.stages.indexOf(a.stage) - run.stages.indexOf(b.stage))
+const { results, failed } = await diagnose(run, rules, {
+  useJudge,
+  cacheDir: process.env.TRACER_CACHE_DIR || undefined,
+  onStage: (done, total, stage) => console.error(`[${done}/${total}] ${stage.id} ${stage.name}`),
+})
 mkdirSync(outDir, { recursive: true })
-const report = renderReport(run, results, { judged: useJudge, calls: stats.calls, cachedHits: stats.cachedHits, inputTokens: stats.input, outputTokens: stats.output, unpaired, badLines, failed, judgeMissed: judgeStats.missed })
+const report = renderReport(run, results, { judged: useJudge, calls: stats.calls, cachedHits: stats.cachedHits, inputTokens: stats.input, outputTokens: stats.output, unpaired, badLines, failed, judgeMissed: judgeStats.missed, unsupportedOps, noRequest: fromDsh, preflight: useJudge })
 writeFileSync(join(outDir, 'report.md'), report)
-const countGroups = (status: string) => results.reduce((n, r) => n + new Set(r.suspects.filter(s => s.status === status).map(s => s.ruleId)).size, 0)
+const countGroups = (status: string) => groupCount(results, status)
 const infected = countGroups('infected')
 const unconfirmed = countGroups('unconfirmed')
 const suspect = results.reduce((n, r) => n + r.suspects.filter(s => s.status === 'suspect').length, 0)

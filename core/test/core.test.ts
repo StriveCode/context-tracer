@@ -136,3 +136,29 @@ test('细切：长段按段落切开，仍然无损，且能删其中一片', ()
   const next = JSON.parse(editRequest(body, seg.ref!, null)!.messages[0].content)
   assert.ok(!next.npc.setting.includes('这是注入的一句话') && next.npc.setting.startsWith('设定0') && next.other === value.other)
 })
+
+test('dsh 会话日志：每条模型回复是一个环节，之前的消息是它的输入', async () => {
+  const { collectDsh, isDshEvents } = await import('../src/collect/dsh.ts')
+  const text = (t: string) => [{ type: 'text', text: t }]
+  const events = [
+    { type: 'session', version: 4, id: 'x' },
+    { type: 'system/message', seq: 1, surfaceOp: 'append', data: { message: { role: 'system', content: text('你是编码助手。') } } },
+    { type: 'user/message', seq: 2, surfaceOp: 'append', data: { role: 'user', content: text('<system-reminder>\n工作区说明：必须使用中文回答。\n</system-reminder>') } },
+    { type: 'user/message', seq: 3, surfaceOp: 'append', data: { role: 'user', content: text('读一下 a.txt 里写了什么') } },
+    { type: 'request/header', seq: 4, data: { header: { config: { model: 'm1' } } } },
+    { type: 'assistant/message', seq: 5, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'reasoning', text: '想一下' }, { type: 'tool-call', id: 'c1', name: 'bash', arguments: '{"command":"cat a.txt"}' }] } } },
+    { type: 'tool/result', seq: 6, surfaceOp: 'append', data: { message: { role: 'tool', toolCallId: 'c1', content: text('cat: a.txt: No such file or directory') } } },
+    { type: 'assistant/message', seq: 7, surfaceOp: 'append', data: { turn: 1, step: 2, message: { role: 'assistant', content: text('文件不存在。') } } },
+  ]
+  assert.ok(isDshEvents(events))
+  const { run, unsupportedOps } = collectDsh(events, 'x')
+  assert.equal(unsupportedOps, 0)
+  assert.deepEqual(run.stages.map(s => s.output), ['cat a.txt', '文件不存在。'])
+  const [s1, s2] = run.stages
+  assert.ok(!s1.segments.some(g => g.text.includes('No such file')), '第一步的输入里还没有工具结果')
+  assert.equal(s2.segments.find(g => g.text.includes('No such file'))?.source, 'tool')
+  assert.equal(s2.segments.find(g => g.text.includes('工作区说明'))?.source, 'instruction')
+  assert.equal(s2.segments.find(g => g.text.includes('读一下 a.txt'))?.source, 'history')
+  assert.equal(s1.request, undefined, '重建的输入不提供消融')
+  assert.equal(s1.meta.model, 'm1')
+})

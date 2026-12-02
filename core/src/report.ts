@@ -42,7 +42,7 @@ function originText(run: Run, stage: Stage, s: Suspect): string {
   return o.stageId === stage.id ? `${what}没有在任何更早的环节出现过，是本环节首次带入的外部材料` : `${what}不是任何环节写出的，最早作为输入出现在 ${name(o.stageId)}`
 }
 
-export function renderReport(run: Run, results: StageResult[], info: { judged: boolean; calls: number; cachedHits?: number; inputTokens: number; outputTokens: number; unpaired?: number; badLines?: number; judgeMissed?: number; failed?: { stage: string; error: string }[] }): string {
+export function renderReport(run: Run, results: StageResult[], info: { judged: boolean; calls: number; cachedHits?: number; inputTokens: number; outputTokens: number; unpaired?: number; badLines?: number; judgeMissed?: number; unsupportedOps?: number; noRequest?: boolean; preflight?: boolean; failed?: { stage: string; error: string }[] }): string {
   const lines: string[] = []
   // 同一环节同一类污染常有多段命中（长段细切后尤其如此），结论里合成一处，以分数最高的那段为代表。
   const groupsOf = (status: Suspect['status']) => results.flatMap(r => {
@@ -96,8 +96,10 @@ export function renderReport(run: Run, results: StageResult[], info: { judged: b
   if (info.unpaired) lines.push(`- ${info.unpaired} 个请求在轨迹里没有配到回复，这些环节无法判断是否传染。`)
   if (info.badLines) lines.push(`- 轨迹里有 ${info.badLines} 行不是合法 JSON，已跳过；文件可能被截断。`)
   if (info.judgeMissed) lines.push(`- ${info.judgeMissed} 个输入段评审没有返回分数（补评一次后仍然没有），这些段没有检查。`)
+  if (info.unsupportedOps) lines.push(`- 会话里有 ${info.unsupportedOps} 处对话改写（如上下文压缩），这里只按追加重放日志，重建出的输入可能和当时真实发出的请求有出入。`)
   for (const f of info.failed ?? []) lines.push(`- ${f.stage} 检测失败，没有结果：${f.error}`)
-  lines.push('- 没有做消融重跑，所有「已传染」都只是相关性。要确认某一处，用 cli.ts 的 ablate 子命令（`ablate <轨迹> --segment <段号> --rule <类型 id> --out <目录>`），它把该环节重发 30 次、再评审 30 次，共约 60 次模型调用；结果另写一份消融报告，不会更新本报告。', argOnly ? `- ${argOnly} 个环节（名称带「仅入参」）没有记录请求体：能看它的入参和输出，看不到实际的提示词，也不能做消融。` : '- 轨迹里没有发现缺请求体的模型步骤。', '')
+  if (info.noRequest) lines.push('- 这是从会话日志重建的输入，没有当时发出的原始请求体，所以不支持消融；所有「已传染」都只是相关性。', '')
+  else lines.push('- 没有做消融重跑，所有「已传染」都只是相关性。要确认某一处，用 cli.ts 的 ablate 子命令（`ablate <轨迹> --segment <段号> --rule <类型 id> --out <目录>`），它把该环节重发 30 次、再评审 30 次，共约 60 次模型调用；结果另写一份消融报告，不会更新本报告。', argOnly ? `- ${argOnly} 个环节（名称带「仅入参」）没有记录请求体：能看它的入参和输出，看不到实际的提示词，也不能做消融。` : '- 轨迹里没有发现缺请求体的模型步骤。', '')
   lines.push('## 怎么读', '',
     '- **环节**：一次模型调用，按发生先后排列。名称带「仅入参」的环节，轨迹里没有记录实际发给模型的请求，只有该步骤的入参和输出。',
     '- **段**：送进这次调用的一段输入。「输入段」一栏是它在请求里的位置，「段号」用于消融。',
@@ -108,6 +110,6 @@ export function renderReport(run: Run, results: StageResult[], info: { judged: b
     '- **来源**：这段文字最早从哪来，由哪个上游环节写出，还是外部给的材料。靠原文逐字比对，改写过的内容追不到。它不证明较晚环节的症状是较早环节传下来的。',
     '- **只看输出的文风分**：不对照任何输入、只看输出本身得到的分。',
     '- 同一段文字（例如每轮都带着的背景资料）会在多个环节重复命中，嫌疑清单里逐环节各列一行。', '')
-  if (info.judged) lines.push(`本次诊断新发模型调用 ${info.calls} 次（含 1 次接口可用性检查），输入约 ${info.inputTokens} token，输出约 ${info.outputTokens} token。${info.cachedHits ? `另有 ${info.cachedHits} 次直接取自本地缓存（TRACER_CACHE_DIR），没有重新调用。` : ''}`, '')
+  if (info.judged) lines.push(`本次诊断新发模型调用 ${info.calls} 次${info.preflight ? '（含 1 次接口可用性检查）' : ''}，输入约 ${info.inputTokens} token，输出约 ${info.outputTokens} token。${info.cachedHits ? `另有 ${info.cachedHits} 次直接取自本地缓存（TRACER_CACHE_DIR），没有重新调用。` : ''}`, '')
   return lines.join('\n')
 }
