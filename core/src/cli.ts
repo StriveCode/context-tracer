@@ -14,7 +14,7 @@ import { collectTrajectory } from './collect/trajectory.ts'
 import { countGroups as groupCount, diagnose } from './diagnose.ts'
 import { judgeStats } from './judge.ts'
 import { send, stats } from './llm.ts'
-import { renderReport } from './report.ts'
+import { renderDetails, renderReport } from './report.ts'
 import { loadRules } from './rules.ts'
 
 // 密钥可以放在本机的配置文件里，这里先加载（见 env.ts）。
@@ -92,10 +92,11 @@ const { results, failed } = await diagnose(run, rules, {
 mkdirSync(outDir, { recursive: true })
 const report = renderReport(run, results, { judged: useJudge, calls: stats.calls, cachedHits: stats.cachedHits, inputTokens: stats.input, outputTokens: stats.output, unpaired, badLines, failed, judgeMissed: judgeStats.missed, unsupportedOps, noRequest: fromDsh || fromLangfuse, preflight: useJudge })
 writeFileSync(join(outDir, 'report.md'), report)
+writeFileSync(join(outDir, 'details.md'), renderDetails(run, results))
 const countGroups = (status: string) => groupCount(results, status)
 const infected = countGroups('infected')
 const unconfirmed = countGroups('unconfirmed')
 const suspect = results.reduce((n, r) => n + r.suspects.filter(s => s.status === 'suspect').length, 0)
 console.log(`环节 ${run.stages.length} 个；已传染 ${infected} 处，待核实 ${unconfirmed} 处，嫌疑 ${suspect} 处；${useJudge ? `新发模型调用 ${stats.calls} 次${stats.cachedHits ? `，取自缓存 ${stats.cachedHits} 次` : ''}` : '未调用模型，只做了本地检测'}${failed.length ? `；${failed.length} 个环节检测失败` : ''}`)
-console.log(`报告（已覆盖同名旧文件）：${join(outDir, 'report.md')}`)
+console.log(`报告（已覆盖同名旧文件）：${join(outDir, 'report.md')}；逐次调用的明细在同目录 details.md`)
 if (failed.length) process.exitCode = 3

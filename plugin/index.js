@@ -67,13 +67,13 @@ export async function trace(ctx, sessionId) {
     useJudge ? '' : '这次只做了本地检测（重复的大段、占位符、客套话残留）。要查夹带指令、工具失败被忽略这类问题，需要在启动 dsh 的环境里配置 TRACER_BASE_URL 和 TRACER_API_KEY。',
     `完整报告：${file}`,
   ].filter(Boolean).join('\n')
-  // 摘要后面附上报告的「结论」和「冗余」两节，够用户判断要不要打开完整报告。
+  // 摘要后面附上报告开头的两节，够用户判断要不要打开完整报告。
   const section = (title) => {
     const at = report.indexOf(`## ${title}`)
     if (at < 0) return ''
     const end = report.indexOf('\n## ', at + 1)
     return report.slice(at, end < 0 ? undefined : end).trim()
   }
-  const body = [section('结论'), section('冗余')].filter(Boolean).join('\n\n')
+  const body = [section('先看这里'), section('发现的问题')].filter(Boolean).join('\n\n')
   return `${head}\n\n${body}`.slice(0, MAX_REPLY_CHARS)
 }
