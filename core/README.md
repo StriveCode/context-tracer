@@ -81,6 +81,13 @@ node src/cli.ts ablate <trajectory.jsonl> --segment <段号> --rule <污染类�
 
 ## 输入格式
 
+能直接读两种输入，命令行会自动识别：
+
+- 下面说的 JSONL 运行日志。支持全部功能。
+- DeepSeek Harness 的会话日志（`~/.dsh/sessions/<工作区>/<会话>/session.v4.jsonl.zstd`，压缩的和解压后的都行）。每条模型回复是一个环节，它之前的消息是输入。输入是按日志重建的，所以不支持消融；会话发生过上下文压缩时重建可能不准，报告里会提示。
+
+### JSONL 运行日志
+
 分析核心要的是每次模型调用的完整请求体和回复。请求体必须是 Anthropic Messages 格式（`system`、`messages`、可选的 `tools`），因为分段、按段删改和消融重发都按这个结构做。
 
 目前只带了一个读取器（代码里叫采集器），读的是一种 JSONL 日志：每行一个事件，请求和回复各一行。这个格式来自我们内部一个 agent 项目的运行日志，[示例轨迹](../examples/demo/trajectory.jsonl)就是这个格式。最小的样子：
@@ -219,7 +226,9 @@ interface Stage {
 | 文件 | 职责 |
 |---|---|
 | `src/types.ts` | 统一运行记录：`Run`、`Stage`、`Segment`、`PollutionRule` |
-| `src/collect/trajectory.ts` | 采集器：轨迹文件 → `Run` |
+| `src/collect/trajectory.ts` | 采集器：JSONL 运行日志 → `Run` |
+| `src/collect/dsh.ts` | 采集器：DeepSeek Harness 会话日志 → `Run` |
+| `src/diagnose.ts` | 诊断主流程，命令行和 dsh 插件共用 |
 | `src/segment.ts` | 把一条消息切成段，保证切完能逐字还原 |
 | `src/rules.ts` | 加载污染定义 |
 | `src/detect.ts` | 一个环节的完整检测，产出嫌疑清单 |

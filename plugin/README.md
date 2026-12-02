@@ -1,71 +1,103 @@
-# plugin：dsh 插件
+# dsh-plugin-context-tracer
 
-**这里还没有可用的功能，只有可行性验证的脚本和结论。** 如果你不打算参与开发这个插件，可以不用往下读。
+DeepSeek Harness（dsh）的插件：在对话里输入 `/context-trace`，诊断当前会话的上下文。它告诉你哪一步的哪段输入可能把结果带偏了，以及上下文里有哪些重复的大段。
 
-dsh 是 DeepSeek Harness 的简称，一个 agent 运行框架。这个插件的目标是在 dsh 里对当前 Session 做和 skill 一样的诊断：注册一个命令，读 Session 日志，跑分析核心，把报告返回给用户。
+这是一个早期版本（0.1.0），能装、能用，但功能比命令行少，见下面的「现在能做什么」。
 
-动手写之前，我们先写了两个验证脚本（下文叫探针），把 dsh 这边每个要依赖的接入点实际跑通了一遍。下面写清哪些已经验证、哪些还没做、有什么要先定。
+## 安装
 
-## 已经验证的接入点
+**从插件索引安装。** 在 dsh 的 Web 侧栏打开「插件」，在「实验性插件」下启用「自定义插件索引」，然后在「发现」标签页添加索引源：
 
-都是在本机的 dsh 上实际跑出来的。
-
-| 要做的事 | 办法 | 结果 |
-|---|---|---|
-| 加载仓库外的插件 | `pnpm dsh web --patch <yml>`，yml 里写插件文件的绝对路径 | 能加载，插件自己目录下的依赖能解析 |
-| 注册命令并读到当前 Session | `ctx.commands.register`，处理函数里 `ctx.get('sessionQuery').readSession(id)` | 能拿到全部事件 |
-| 看到每一次模型请求 | `ctx.on('llm/stream', (options, next) => …)` | 每次请求都触发。`options.messages` 里系统指令是一条 `role: system` 的消息，没有单独的 `system` 字段 |
-| 从日志重建当时的请求 | 取该 step 第一条回复之前的事件前缀，用 `@deepseek-ai/dsh-session` 的 `foldSurface`、`deriveEventMessage`、`foldRequestHeader` 重放 | 重建出的消息、工具表、模型与真实请求逐条一致 |
-| 找到子 agent 的 Session | 父 Session 里有名为 `subagent` 的 `tool/call` 和带 `childId` 的 `subagent/catalog` 事件 | 用 `readSession(childId)` 能读到子 Session |
-| 插件自己发一次模型调用 | `ctx.llm.stream({ provider, model, system, messages, sessionId, purpose, signal })` | 能用。只往 Session 里加一条不进对话的投递记录，不污染上下文 |
-
-几个踩过的坑：
-
-- 用 `agents.create` 建 agent 时必须给 `agentOptions { provider, model }`，并且挂一个预设（`agentPresets.resolve` → `acquireScope` → `mount`），否则它不会发模型请求。
-- `llm/stream` 钩子对所有请求触发，包括标题生成和插件自己的调用。循环里的请求 `purpose` 为空，标题生成是 `session-title`。本工具自己的调用统一带 `purpose: context-tracer`，采集时只认 `purpose` 为空的。
-- 仓库外的插件解析不到 dsh 的内部包。探针是借 dsh 仓库里一个包的路径硬解析的，见下面「要先定的事」。
-
-## 还没做的
-
-按依赖顺序：
-
-1. **采集器。** 把一个 Session 的日志转成 `core/src/types.ts` 里的 `Run`：按 step 切环节，把消息切成段，子 agent 的 Session 接到父环节下面。重建请求的办法已经验证，要写的是这层转换。
-2. **模型调用走 dsh 的路由。** `core/src/llm.ts` 现在直接发 HTTP。在 dsh 里应该走 `ctx.llm.stream`，复用 dsh 配好的模型。需要把「发一次模型调用」抽成接口，命令行和插件各实现一个。
-3. **在 DeepSeek 的模型上重测评审。** 评审的可靠性只在 Claude 的模型上测过。dsh 里默认是 DeepSeek 的模型，换了要重测，不能直接沿用现在的结论。
-4. **命令入口。** 注册 `/context-trace`，在当前 Session 上跑诊断，报告以文本返回。
-5. **消融。** 在 dsh 里重发一个 step 的请求要走 `ctx.llm.stream` 并带上工具表，没有试过。
-6. **压缩。** 没有测过触发了上下文压缩的 Session。压缩之后日志前缀和真实请求的对应关系可能不一样。
-
-## 要先定的事
-
-重放日志的函数在 `@deepseek-ai/dsh-session` 里，仓库外的插件解析不到。两条路：
-
-| 做法 | 好处 | 代价 |
-|---|---|---|
-| 把插件放进 dsh 工作区 | 直接依赖内部包，重建结果和 dsh 保证一致 | 插件跟着 dsh 仓库走，不能独立发布 |
-| 留在本仓库，自己按事件重放 | 独立 | 要跟着 dsh 的事件格式改，重建结果可能和真实请求有出入 |
-
-这一条没定之前，采集器没法开始写。
-
-## 跑探针
-
-探针需要一个本机的 dsh 仓库和可用的模型配置。
-
-```bash
-cd plugin && npm install
-
-# 把示例配置复制一份，改成本机的绝对路径
-cp probe/cordis2.example.yml probe/cordis2.yml
-
-cd <dsh 仓库>
-DSH_REPO=<dsh 仓库的绝对路径> \
-DEEPSEEK_BASE_URL=<接口地址> DEEPSEEK_API_KEY=<密钥> \
-  pnpm dsh web --patch <本仓库>/plugin/probe/cordis2.yml --no-open --port 3082
+```
+git+https://github.com/StriveCode/context-tracer.git
 ```
 
-探针启动 3 秒后自己建一个 agent、发一句话，把比对结果打到标准输出，行首是 `[tracer-probe2]`。看完用 `pkill -f "dsh web"` 停掉。它会在 dsh 的数据目录里留下名字以 `tracer-probe` 开头的测试 Session。
+列表里会出现 Context Tracer，点安装。
 
-| 文件 | 验证什么 |
+**或者用命令行安装。** 把 `<提交号>` 换成[索引文件](../index.json)里列出的那个：
+
+```bash
+dsh plugin --profile web add "git+https://github.com/StriveCode/context-tracer.git#<提交号>&path:/plugin"
+```
+
+装好后重启 dsh。需要 dsh 0.2.0 或更高，Node 22.15 或更高。
+
+## 使用
+
+在任意会话里输入：
+
+```
+/context-trace
+```
+
+它返回一段摘要、报告的「结论」和「冗余」两节，以及完整报告的文件路径（在系统临时目录下）。
+
+### 要不要配模型
+
+不配也能用，但只做本地检测：重复的大段、没替换的占位符、混进正文的客套话。
+
+要查夹带指令（提示注入）、工具失败被忽略、推测被当成事实这几类，需要模型评审。在**启动 dsh 的那个终端**里先设好环境变量再启动：
+
+```bash
+export TRACER_BASE_URL=<Anthropic Messages 兼容接口的地址>
+export TRACER_API_KEY=<密钥>
+dsh web
+```
+
+评审的调用走的是这个接口，不是 dsh 里配置的模型。会话内容会发给这个接口。
+
+其余环境变量和九类污染的定义与命令行相同，见 [core/README.md](../core/README.md)。
+
+## 现在能做什么
+
+| 功能 | 状态 |
 |---|---|
-| `probe/probe.ts` | 插件加载、自带依赖解析、命令注册、读 Session。设 `TRACER_SELFTEST=1` 自测 |
-| `probe/probe2.ts` | 拦截真实请求并与日志重建的结果逐条比对；子 agent；插件内独立调用模型。可用 `TRACER_PROMPT`、`TRACER_PRESET` 换提示词和预设 |
+| 诊断当前会话，写出报告 | 可用 |
+| 本地检测（不调模型） | 可用 |
+| 模型评审 | 可用，要配上面的环境变量 |
+| 来源追踪（这段文字最早从哪来） | 可用 |
+| 消融（删掉重发，确认因果） | 不支持 |
+| 用 dsh 自己配置的模型做评审 | 不支持 |
+| 子 agent 的会话 | 不诊断，只看当前会话 |
+| 发生过上下文压缩的会话 | 能跑，但输入是按日志重建的，可能和真实请求有出入，报告里会提示 |
+
+几点说明：
+
+- **输入是重建的。** 插件按顺序重放会话日志里的消息，得到每一步模型调用时的上下文。没有发生压缩的会话里，这和真实请求的消息序列一致；它不包含工具定义。
+- **长会话会慢，也更贵。** 每一步模型调用是一个环节，配了模型评审时每个环节都要评。几十步的会话要几分钟。
+- **dsh 自己的系统提醒不算素材。** 工作区说明、技能列表这类以 `<system-reminder>` 包着的消息按指令处理，不会被当成污染源。
+
+## 验证情况
+
+在本机的 dsh 0.2.3-alpha.3 上实际跑过：
+
+- 按上面的命令行方式从 GitHub 装进一个 web profile，dsh 识别为组合包，`/context-trace` 命令出现在命令列表里。
+- 让 agent 去读一个不存在的文件，再执行 `/context-trace`：命令成功返回。配了模型评审时，那条「No such file or directory」的工具结果被列为「嫌疑」而不是「已传染」，因为 agent 如实说了文件不存在。
+
+没有验证的：通过「发现」标签页的界面安装（索引文件用 dsh 自己的解析器校验过，界面上的操作没有点过）；长会话；带子 agent 或发生过压缩的会话。
+
+## 开发
+
+插件本身只有 [`index.js`](index.js) 一个文件。分析逻辑在仓库的 [`core/`](../core/README.md) 里，用 TypeScript 写；`lib/core/` 是它编译出来的 JavaScript，随仓库提交，因为 dsh 从 Git 安装时不会运行构建。
+
+改了 `core/` 之后重新生成：
+
+```bash
+cd core && npm run build:plugin
+```
+
+在 dsh 里试：把 [`probe/selftest.example.yml`](probe/selftest.example.yml) 复制成 `selftest.yml`，改成本机路径，然后
+
+```bash
+cd <dsh 仓库>
+DSH_REPO=$PWD pnpm dsh web --patch <本仓库>/plugin/probe/selftest.yml --no-open
+```
+
+它会加载本地的插件，自己建一个 agent、发一句话、执行 `/context-trace`，把结果打在标准输出里，行首是 `[tracer-selftest]`。
+
+`probe/` 下另外两个脚本（`probe.ts`、`probe2.ts`）是早期验证 dsh 接入点用的，结论如下，供以后扩展时参考：
+
+- `ctx.on('llm/stream', (options, next) => …)` 能看到每一次模型请求，包括标题生成和插件自己的调用。循环里的请求 `purpose` 为空。
+- `ctx.llm.stream({ provider, model, system, messages, sessionId, purpose, signal })` 可以在插件里独立调模型，不会往对话里加内容。要让评审走 dsh 配置的模型，从这里接。
+- 子 agent：父会话里有带 `childId` 的 `subagent/catalog` 事件，用 `sessionQuery.readSession(childId)` 能读到子会话。
+- `@deepseek-ai/dsh-session` 的 `foldSurface` 可以按日志前缀精确重建请求，包括压缩之后的。它已发布到 npm，可以作为依赖引入，替换现在的简单重放。

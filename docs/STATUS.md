@@ -16,7 +16,8 @@
 | 消融 | 可用，每组 10 次 |
 | 诊断报告、消融报告 | 可用 |
 | skill 说明 | 可用。验证过一次，但验证的是早先的版本，见下 |
-| DeepSeek Harness 插件 | 只做了可行性验证，见 [plugin/README.md](../plugin/README.md) |
+| DeepSeek Harness 会话日志的读取 | 可用。按追加重放日志，不处理上下文压缩，不支持消融 |
+| DeepSeek Harness 插件 | 早期版本：`/context-trace` 诊断当前会话。在本机 dsh 上装过、跑过，见 [plugin/README.md](../plugin/README.md#验证情况) |
 | 冗余「稀释」判断 | 只列重复，不下结论 |
 
 ## 数字是在哪一版规则上测的
@@ -156,7 +157,7 @@ JSON 不到 800 字、或者没有标题和段落的短消息，整条只算一�
 
 每轮都带着的内容会在每个环节各报一条，占掉嫌疑清单的大半。没有做跨环节合并。
 
-### 8. 只带了一种日志格式的读取器，请求体只支持 Anthropic Messages 格式
+### 8. 只带了两种日志格式的读取器
 
 接入别的格式的办法见 [core/README.md](../core/README.md#输入格式)。
 
@@ -180,4 +181,4 @@ JSON 不到 800 字、或者没有标题和段落的短消息，整条只算一�
 需要先定的：
 
 1. 给每个环节写「期望输出」的入口长什么样（问题 1）。这是降低误报最有效的一步。
-2. DeepSeek Harness 插件放进它的工作区，还是留在本仓库自己实现日志重放。见 [plugin/README.md](../plugin/README.md#要先定的事)。
+2. DeepSeek Harness 插件的评审要不要改走 dsh 自己配置的模型。走的话，评审在 DeepSeek 的模型上要重测，现在的准确率数字都是在 Claude 的模型上得到的。

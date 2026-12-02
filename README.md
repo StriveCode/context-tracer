@@ -10,7 +10,7 @@
 
 用之前要知道的两件事：
 
-- 轨迹要包含每次模型调用的完整请求和回复，请求体是 Anthropic Messages 格式。现在只带了一种日志格式的读取器，接你自己的日志要写一个转换，见[输入格式](core/README.md#输入格式)。
+- 轨迹要包含每次模型调用的完整请求和回复。现在能直接读两种：一种 JSONL 运行日志（请求体是 Anthropic Messages 格式），和 DeepSeek Harness 的会话日志。接你自己的日志要写一个转换，见[输入格式](core/README.md#输入格式)。
 - 诊断靠模型评审，轨迹内容会发给你配置的模型接口。
 
 ## 一个例子
@@ -136,6 +136,6 @@ flowchart LR
 - **命令行**：就是上面的用法，说明在 [`core/README.md`](core/README.md)。
 - **skill**：装上 [`skill/`](skill/README.md) 之后，对你的编码 agent 说「这次运行结果不对，帮我查是哪一步带偏的」，它会跑诊断、读报告、逐条说明哪些像误报，需要时做消融。
 
-仓库里还有一个 [`plugin/`](plugin/README.md) 目录，是给 DeepSeek Harness 写的插件，目前只做完了可行性验证，没有可用的功能。
+- **DeepSeek Harness 插件**：装上 [`plugin/`](plugin/README.md) 之后，在 dsh 的对话里输入 `/context-trace` 诊断当前会话。早期版本，不支持消融。可以通过本仓库的[插件索引](index.json)安装。
 
 下一步要做的事列在 [docs/STATUS.md](docs/STATUS.md#接下来)。
