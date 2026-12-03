@@ -52,10 +52,21 @@ function dshTransport(ctx, agent, sessionId) {
     const text = body.messages.map(m => (typeof m.content === 'string' ? m.content : (m.content ?? []).map(b => b.text ?? '').join(''))).join('\n')
     let out = ''
     let usage = { input: 0, output: 0 }
-    const signal = AbortSignal.timeout(300_000)
-    for await (const chunk of llm.stream({ provider: config.provider, model: config.model, system, messages: [{ role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' }, id: randomUUID() }], sessionId, purpose: 'context-tracer', signal })) {
-      if (chunk.type === 'text-delta') out += chunk.text
-      if (chunk.type === 'finish' && chunk.usage) usage = { input: (chunk.usage.input ?? 0) + (chunk.usage.cacheRead ?? 0), output: chunk.usage.output ?? 0 }
+    const run = async (extra) => {
+      out = ''
+      const signal = AbortSignal.timeout(300_000)
+      for await (const chunk of llm.stream({ provider: config.provider, model: config.model, system, messages: [{ role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' }, id: randomUUID() }], sessionId, purpose: 'context-tracer', signal, ...extra })) {
+        if (chunk.type === 'text-delta') out += chunk.text
+        if (chunk.type === 'finish' && chunk.usage) usage = { input: (chunk.usage.input ?? 0) + (chunk.usage.cacheRead ?? 0), output: chunk.usage.output ?? 0 }
+      }
+    }
+    // 评审是打分，不需要长时间思考：会话里配的思考强度常常是 high，照搬过来每次评审要十几秒。
+    // 先按低强度发；模型不认这个档位时按它的默认设置重发一次。
+    try {
+      await run({ reasoningEffort: 'low' })
+    } catch (e) {
+      if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw e
+      await run({})
     }
     if (!tool) return { text: out, toolCalls: [], stopReason: 'stop', usage }
     // 取出回复里的第一个完整 JSON 对象。

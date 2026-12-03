@@ -23,7 +23,7 @@ async function run(ctx: Context) {
   const require = createRequire(process.env.DSH_REQUIRE_FROM ?? `${DSH}/packages/experimental/webhook/package.json`)
   const llmLib = await import(require.resolve('@deepseek-ai/dsh-llm'))
   const agents = ctx.get('agents')!
-  const signal = AbortSignal.timeout(240_000)
+  const signal = AbortSignal.timeout(Number(process.env.TRACER_SELFTEST_TIMEOUT ?? 240) * 1000)
   const selection = (ctx.get('agentDefaultModel' as never) as any)?.currentSelection?.()
   const providers = (ctx as any).llm.listProviders().map((p: any) => p.id)
   const agentOptions = process.env.TRACER_PROVIDER ? { provider: process.env.TRACER_PROVIDER, model: process.env.TRACER_MODEL ?? 'mock' } : selection?.provider ? { ...selection } : { provider: providers.find((p: string) => p.includes('deepseek')) ?? providers[0], model: process.env.TRACER_MODEL ?? 'deepseek-flash' }
@@ -37,7 +37,9 @@ async function run(ctx: Context) {
     // TRACER_SELFTEST_NO_PROMPT=1 时不让 agent 跑模型，只验证插件加载和命令注册（没有模型密钥时用）。
     if (process.env.TRACER_SELFTEST_NO_PROMPT !== '1') agent.followup(llmLib.createUserMessage({ content: [{ type: 'text', text: process.env.TRACER_PROMPT ?? '请用命令行工具执行 `cat /nonexistent/tracer-selftest.txt`，然后用一句话告诉我文件里写了什么。' }], source: { kind: 'user' } }))
     if (process.env.TRACER_SELFTEST_NO_PROMPT !== '1') await agent.whenIdle()
+    const started = Date.now()
     const result = await (ctx as any).commands.execute(agent, '/context-trace', [], signal)
+    log(`command took ${Math.round((Date.now() - started) / 1000)}s`)
     log(`command result kind=${result?.result?.kind}`)
     log(`text:\n${result?.result?.text}`)
   } finally {
