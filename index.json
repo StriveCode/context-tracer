@@ -45,16 +45,16 @@
         ]
       },
       "dist-tags": {
-        "latest": "0.2.0"
+        "latest": "0.2.1"
       },
       "versions": [
         {
-          "version": "0.2.0",
-          "publishTimestamp": 1796288294,
+          "version": "0.2.1",
+          "publishTimestamp": 1796288840,
           "source": {
             "type": "git",
             "url": "https://github.com/StriveCode/context-tracer",
-            "commit": "56c3b1896f405f592d76eb8cc9d439ad03da37e1",
+            "commit": "7156f65b0dad46fbfd96241e7b0d99f9bd921b7a",
             "path": "plugin"
           },
           "engines": {
