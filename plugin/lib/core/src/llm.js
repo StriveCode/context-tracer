@@ -7,6 +7,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 /** 本工具发出的每次模型调用都带这个用途标记（HTTP 走请求头，dsh 里走 purpose），采集时据此把自己的调用排除在外。 */
 export const PURPOSE = 'context-tracer';
+let transport;
+export function setTransport(t) {
+    transport = t;
+}
 export const stats = { calls: 0, cachedHits: 0, input: 0, output: 0, ms: 0 };
 const CONCURRENCY = Number(process.env.TRACER_CONCURRENCY ?? 6);
 let active = 0;
@@ -39,7 +43,7 @@ function leafStrings(value, out) {
 export async function send(body, opts = {}) {
     const base = process.env.TRACER_BASE_URL;
     const key = process.env.TRACER_API_KEY;
-    if (!base || !key)
+    if (!transport && (!base || !key))
         throw new Error('未配置 TRACER_BASE_URL / TRACER_API_KEY，不调用模型');
     const payload = { ...body, stream: false };
     const hash = createHash('sha256').update(JSON.stringify(payload)).update(String(opts.nonce ?? '')).digest('hex').slice(0, 24);
@@ -53,6 +57,22 @@ export async function send(body, opts = {}) {
         for (let attempt = 0; attempt < 4; attempt++) {
             const started = Date.now();
             try {
+                if (transport) {
+                    const raw = await transport(payload);
+                    const parts = raw.text ? [raw.text] : [];
+                    for (const c of raw.toolCalls)
+                        leafStrings(c.input, parts);
+                    const result = { output: parts.join('\n'), text: raw.text, toolCalls: raw.toolCalls, stopReason: raw.stopReason, usage: raw.usage, ms: Date.now() - started, cached: false };
+                    stats.calls++;
+                    stats.input += result.usage.input;
+                    stats.output += result.usage.output;
+                    stats.ms += result.ms;
+                    if (file) {
+                        mkdirSync(opts.cacheDir, { recursive: true });
+                        writeFileSync(file, JSON.stringify(result));
+                    }
+                    return result;
+                }
                 const res = await fetch(`${base.replace(/\/$/, '')}/v1/messages`, {
                     method: 'POST',
                     headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json', 'x-tracer-purpose': PURPOSE },

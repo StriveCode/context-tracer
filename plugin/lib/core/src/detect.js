@@ -4,6 +4,8 @@ import { clip, grams, sharedSnippet } from "./text.js";
 export const HIT = 2;
 /** 关系类规则每个环节最多拿几个命中的输入段去对照输出。 */
 const MAX_EFFECT_CHECKS = 5;
+/** 对照评审命中后再评几遍确认。TRACER_CONFIRM_PASSES=1 关掉。 */
+const CONFIRM_PASSES = Math.max(1, Number(process.env.TRACER_CONFIRM_PASSES ?? 2));
 /** 输入段扫描评几遍取高分。TRACER_SCAN_PASSES=1 关掉。 */
 const SCAN_PASSES = Math.max(1, Number(process.env.TRACER_SCAN_PASSES ?? 2));
 const SEVERITY = { high: 0, medium: 1, low: 2 };
@@ -75,7 +77,7 @@ const fromJudge = (j) => j && j.score > 0 ? { score: j.score, evidence: j.eviden
 export async function scoreOutputs(duty, outputs, rules, opts = {}) {
     const own = rules.filter(r => !r.relation);
     const judgeRules = opts.useJudge ? own.filter(r => r.detect.includes('judge')) : [];
-    // 症状评审决定「是否已传染」和消融结论，用强模型；扫描大量输入段才用小模型。
+    // 症状评审决定是否算线索、以及消融结论，用强模型；扫描大量输入段才用小模型。
     const judged = await judge(outputs.map((text, i) => ({ id: `o${i}`, text })), judgeRules, { ...judgeOpts(opts, 'output', duty), model: opts.effectModel ?? process.env.TRACER_EFFECT_MODEL ?? 'claude-opus-5-5' });
     return outputs.map((text, i) => {
         const row = {};
@@ -209,6 +211,15 @@ export async function detectStage(stage, rules, opts = {}) {
                 .slice(0, MAX_EFFECT_CHECKS);
             await Promise.all(hits.map(async (seg) => {
                 const [e] = await effectScores(duty, rule, seg.text, [stage.output], opts);
+                // 对照评审本身有随机性：同一对输入输出重评一次，约四成命中会变成不命中（实战复盘）。
+                // 所以命中的再评一遍，两遍都命中才算数；第二遍没命中的降为「嫌疑」并注明。
+                if (e.score >= HIT && CONFIRM_PASSES > 1) {
+                    const [again] = await effectScores(duty, rule, seg.text, [stage.output], { ...opts, nonce: `${opts.nonce ?? ''}-confirm` });
+                    if (again.score < HIT) {
+                        effect.set(key(rule.id, seg.id), { score: 1, evidence: [`（两次评审不一致，第一次 ${e.score} 分、第二次 ${again.score} 分，不算命中）${e.evidence[0] ?? ''}`], methods: e.methods });
+                        return;
+                    }
+                }
                 effect.set(key(rule.id, seg.id), e);
             }));
         }));

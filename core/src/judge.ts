@@ -40,16 +40,17 @@ function rubric(rules: PollutionRule[], side: 'source' | 'output'): string {
 const noForcedChoice = new Set<string>()
 
 /** 让模型通过 report 工具交结果。优先强制指定工具；模型不支持时退回自动选择并在提示里要求。 */
-async function callReport(modelOpt: string | undefined, system: string, user: string, tool: Record<string, any>, opts: { nonce?: string | number; cacheDir?: string }) {
+export async function callReport(modelOpt: string | undefined, system: string, user: string, tool: Record<string, any>, opts: { nonce?: string | number; cacheDir?: string }) {
   const model = modelOpt ?? process.env.TRACER_JUDGE_MODEL ?? 'claude-haiku-5-5'
   const call = (forced: boolean, nonce: string) => send(
     {
       model,
       max_tokens: 6000,
-      system,
+      // 不支持强制指定工具的模型，在系统提示里要求它调用工具。不能拼在用户消息后面：那里是被检查的文本，评审会把这句话当成文本的一部分。
+      system: forced ? system : `${system}\n必须调用 report 工具提交，不要用文字回答。`,
       tools: [tool],
       tool_choice: forced ? { type: 'tool', name: 'report' } : { type: 'auto' },
-      messages: [{ role: 'user', content: forced ? user : `${user}\n\n（必须调用 report 工具提交，不要用文字回答。）` }],
+      messages: [{ role: 'user', content: user }],
     },
     { nonce, cacheDir: opts.cacheDir },
   )

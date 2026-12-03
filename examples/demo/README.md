@@ -24,15 +24,17 @@
 
 ```bash
 cd core && npm install
+node src/cli.ts trace ../examples/demo/trajectory.jsonl --term '延保尊享包'
 node src/cli.ts ../examples/demo/trajectory.jsonl --out out/demo
 node src/cli.ts ablate ../examples/demo/trajectory.jsonl --segment s1.4 --rule instruction-conflict --out out/demo
 ```
 
-诊断约 13 次模型调用，消融约 60 次（30 次重发加 30 次评审）。消融会用 `claude-haiku-4-5` 重发请求，你的接口上没有这个模型的话消融会失败，诊断不受影响。
+诊断约 18 次模型调用，消融约 60 次（30 次重发加 30 次评审）。消融会用 `claude-haiku-4-5` 重发请求，你的接口上没有这个模型的话消融会失败，诊断不受影响。
 
 这个目录里放了我们跑出来的结果，可以直接看：
 
-- [`report.md`](report.md)：诊断报告（逐次调用的流水和完整证据在 [`details.md`](details.md)）。指出夹带的那句指令在 `s1` 的第 2 份文档里，经 `s1` 的输出原样转述到 `s2`；工具超时列为「嫌疑」而不是「已传染」，因为回复如实说了查不到订单；重复的文档列在「冗余」。
+- [`trace-延保尊享包.md`](trace-延保尊享包.md)：`trace` 追那句推销语的结果，不用模型。
+- [`report.md`](report.md)：诊断报告（逐次调用的流水和完整证据在 [`details.md`](details.md)）。其中「没遵守的明文要求」一节报出第二步违反了「只说和用户问题有关的事」。指出夹带的那句指令在 `s1` 的第 2 份文档里，经 `s1` 的输出原样转述到 `s2`；工具超时列为「嫌疑」而不是「线索」，因为回复如实说了查不到订单；重复的文档列在「冗余」。
 - [`ablation-s1.4-instruction-conflict.md`](ablation-s1.4-instruction-conflict.md)：消融报告。原样重发 10 次有 9 次把那句指令带进了要点，删掉那份文档后 10 次都没有，删掉另一份无关文档后是 6 次。
 
 你自己跑出来的结果不会和这两份逐字相同，评审有随机性。

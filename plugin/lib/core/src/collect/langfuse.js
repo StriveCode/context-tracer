@@ -142,7 +142,10 @@ export function collectLangfuse(rows, id, only) {
     const gens = rows.filter(r => r.type === 'GENERATION').sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)));
     const stages = [];
     let skipped = 0;
+    // 环节编号按全部调用的先后排，不受 --only 影响：这样不管评审时挑了哪些环节，同一次调用的编号始终一样。
+    let seq = 0;
     for (const r of gens) {
+        seq++;
         const body = normalizeRequest(r.input);
         const md0 = r.metadata ?? {};
         const task = taskOf(body.system);
@@ -153,7 +156,7 @@ export function collectLangfuse(rows, id, only) {
             skipped++;
             continue;
         }
-        const sid = `s${stages.length + 1}`;
+        const sid = `s${seq}`;
         const parts = outputParts(r.output);
         const md = r.metadata ?? {};
         stages.push({
@@ -162,7 +165,7 @@ export function collectLangfuse(rows, id, only) {
             segments: segmentsOfRequest(sid, body),
             output: parts.join('\n'),
             outputParts: parts,
-            meta: { purpose: kind, beat: md.beat ?? null, sequence: stages.length, model: r.model ?? null, observationId: r.id ?? null, traceId: r.traceId ?? null },
+            meta: { purpose: kind, beat: md.beat ?? null, sequence: seq, model: r.model ?? null, observationId: r.id ?? null, traceId: r.traceId ?? null },
         });
     }
     return { run: { id, origin: 'native', stages, edges: [] }, skipped };

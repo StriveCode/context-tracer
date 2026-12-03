@@ -1,5 +1,6 @@
 /** 对一份运行记录做完整诊断：逐环节检测，返回各环节结果。命令行和 dsh 插件都用它。 */
 
+import { checkCompliance } from './compliance.ts'
 import { detectStage, dutyOf } from './detect.ts'
 import type { StageResult } from './report.ts'
 import type { PollutionRule, Run } from './types.ts'
@@ -8,6 +9,8 @@ export interface DiagnoseOptions {
   /** 是否调模型评审。false 时只跑本地检测。 */
   useJudge: boolean
   cacheDir?: string
+  /** 是否检查「输出违反本环节明文要求」。只在 useJudge 时有效，默认开。 */
+  compliance?: boolean
   /** 每完成一个环节调用一次。 */
   onStage?: (done: number, total: number, stage: { id: string; name: string }) => void
 }
@@ -27,8 +30,12 @@ export async function diagnose(run: Run, rules: PollutionRule[], opts: DiagnoseO
   await Promise.all([...groups.values()].map(async stages => {
     for (const stage of stages) {
       try {
-        const det = await detectStage(stage, rules, { useJudge: opts.useJudge, cacheDir: opts.cacheDir })
-        results.push({ stage, output: det.output, suspects: det.suspects })
+        const [det, violations] = await Promise.all([
+          detectStage(stage, rules, { useJudge: opts.useJudge, cacheDir: opts.cacheDir }),
+          // 合规检查失败不影响污染检测的结果。
+          opts.useJudge && opts.compliance !== false ? checkCompliance(stage, { cacheDir: opts.cacheDir }).catch(() => undefined) : Promise.resolve(undefined),
+        ])
+        results.push({ stage, output: det.output, suspects: det.suspects, violations })
       } catch (e) {
         // 单个环节失败不丢掉其余环节的结果。
         failed.push({ stage: `${stage.id} ${stage.name}`, error: String(e instanceof Error ? e.message : e).slice(0, 200) })

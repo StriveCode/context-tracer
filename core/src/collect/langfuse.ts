@@ -122,7 +122,10 @@ export function collectLangfuse(rows: Obj[], id: string, only?: RegExp): { run: 
   const gens = rows.filter(r => r.type === 'GENERATION').sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)))
   const stages: Stage[] = []
   let skipped = 0
+  // 环节编号按全部调用的先后排，不受 --only 影响：这样不管评审时挑了哪些环节，同一次调用的编号始终一样。
+  let seq = 0
   for (const r of gens) {
+    seq++
     const body = normalizeRequest(r.input)
     const md0: Obj = r.metadata ?? {}
     const task = taskOf(body.system)
@@ -130,7 +133,7 @@ export function collectLangfuse(rows: Obj[], id: string, only?: RegExp): { run: 
     const label = `${kind}${md0.beat == null ? '' : ` 第${md0.beat}拍`}`
     // --only 匹配的是带任务名和拍次的完整名称，如「snow-core.story.model〔互动小说的出题编辑〕 第4拍」。
     if (only && !only.test(label)) { skipped++; continue }
-    const sid = `s${stages.length + 1}`
+    const sid = `s${seq}`
     const parts = outputParts(r.output)
     const md: Obj = r.metadata ?? {}
     stages.push({
@@ -139,7 +142,7 @@ export function collectLangfuse(rows: Obj[], id: string, only?: RegExp): { run: 
       segments: segmentsOfRequest(sid, body),
       output: parts.join('\n'),
       outputParts: parts,
-      meta: { purpose: kind, beat: md.beat ?? null, sequence: stages.length, model: r.model ?? null, observationId: r.id ?? null, traceId: r.traceId ?? null },
+      meta: { purpose: kind, beat: md.beat ?? null, sequence: seq, model: r.model ?? null, observationId: r.id ?? null, traceId: r.traceId ?? null },
     })
   }
   return { run: { id, origin: 'native', stages, edges: [] }, skipped }

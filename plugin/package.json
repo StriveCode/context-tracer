@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-context-tracer",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Find which part of a long agent context led the output astray: /context-trace diagnoses the current session.",
   "type": "module",
   "main": "index.js",

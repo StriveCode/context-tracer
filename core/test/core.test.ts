@@ -145,7 +145,7 @@ test('dsh 会话日志：每条模型回复是一个环节，之前的消息是�
     { type: 'system/message', seq: 1, surfaceOp: 'append', data: { message: { role: 'system', content: text('你是编码助手。') } } },
     { type: 'user/message', seq: 2, surfaceOp: 'append', data: { role: 'user', content: text('<system-reminder>\n工作区说明：必须使用中文回答。\n</system-reminder>') } },
     { type: 'user/message', seq: 3, surfaceOp: 'append', data: { role: 'user', content: text('读一下 a.txt 里写了什么') } },
-    { type: 'request/header', seq: 4, data: { header: { config: { model: 'm1' } } } },
+    { type: 'request/header', seq: 4, data: { header: { config: { model: 'm1' }, tools: [{ name: 'bash', description: '执行命令' }] } } },
     { type: 'assistant/message', seq: 5, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'reasoning', text: '想一下' }, { type: 'tool-call', id: 'c1', name: 'bash', arguments: '{"command":"cat a.txt"}' }] } } },
     { type: 'tool/result', seq: 6, surfaceOp: 'append', data: { message: { role: 'tool', toolCallId: 'c1', content: text('cat: a.txt: No such file or directory') } } },
     { type: 'assistant/message', seq: 7, surfaceOp: 'append', data: { turn: 1, step: 2, message: { role: 'assistant', content: text('文件不存在。') } } },
@@ -161,6 +161,7 @@ test('dsh 会话日志：每条模型回复是一个环节，之前的消息是�
   assert.equal(s2.segments.find(g => g.text.includes('读一下 a.txt'))?.source, 'history')
   assert.equal(s1.request, undefined, '重建的输入不提供消融')
   assert.equal(s1.meta.model, 'm1')
+  assert.equal(s1.segments.find(g => g.label === '工具定义 bash')?.source, 'instruction', '工具定义算进输入')
 })
 
 test('Langfuse 记录：三种 API 形状都能转成环节，思考不算输出', async () => {
@@ -193,4 +194,55 @@ test('Langfuse 记录：三种 API 形状都能转成环节，思考不算输出
 test('配置文件：只取本工具的变量，支持 export 和引号，不覆盖已有环境变量', async () => {
   const { parseEnv } = await import('../src/env.ts')
   assert.deepEqual(parseEnv('# 注释\nexport LANGFUSE_BASE_URL=https://example.test\nTRACER_API_KEY="abc"\nPATH=/x\nOTHER_SECRET=1\n坏行\n'), { LANGFUSE_BASE_URL: 'https://example.test', TRACER_API_KEY: 'abc' })
+})
+
+test('追词：分清外部带入、照着带下来、自己写出', async () => {
+  const { traceTerm, matcher, renderInspect } = await import('../src/trace.ts')
+  const stage = (id: string, name: string, system: string, user: string, output: string) => ({ id, name, segments: segmentsOfRequest(id, { system, messages: [{ role: 'user', content: user }] }), output, outputParts: [output], meta: { purpose: name } })
+  const run = { id: 't', origin: 'trajectory' as const, edges: [], stages: [
+    stage('s1', 'event', '你是事件编辑', '设定：第 8 拍园区会清点人数。', '管事说：第8拍清点。'),
+    stage('s2', 'actor', '你是角色', '管事说：第8拍清点。', '我得在第8拍之前想办法。'),
+    stage('s3', 'writer', '你是写手', '他想尽快脱身。', '他往后退了半寸。'),
+    stage('s4', 'story', '你是编辑', '他往后退了半寸。', '他往后退了半寸，没出声。'),
+  ] }
+  assert.ok(matcher('第8拍')('写着第 8 拍'), '字面量忽略空白差异')
+  const a = traceTerm(run, '第8拍')
+  assert.equal(a.first?.stage.id, 's1')
+  assert.equal(a.first?.where, 'input')
+  assert.equal(a.author, undefined, '每个带着它的输出，输入里都有')
+  assert.deepEqual(a.byType.map(t => [t.type, t.carried, t.authored]), [['event', 1, 0], ['actor', 1, 0]])
+  const b = traceTerm(run, '半寸')
+  assert.equal(b.first?.where, 'output')
+  assert.equal(b.author?.stage.id, 's3', '写手的输入里没有，是它自己写出的')
+  assert.equal(traceTerm(run, '/第\\s*\\d+\\s*拍/').touched, 2)
+  assert.equal(traceTerm(run, '不存在的词').first, undefined)
+  assert.match(renderInspect(run, 's2', { find: '清点' }), /输入里：1 段有/)
+  assert.throws(() => renderInspect(run, 's9', {}), /没有这个环节/)
+})
+
+test('合规检查：评审报的要求和证据都要能在原文里找到，对不上的丢掉', async () => {
+  const { checkCompliance } = await import('../src/compliance.ts')
+  const { setTransport } = await import('../src/llm.ts')
+  const stage = {
+    id: 's1', name: 'writer', outputParts: [], meta: {},
+    segments: segmentsOfRequest('s1', { system: '你是写手。只写他实际做的，不要用「没看 Z，转身去…」这类先否定再转折的句式。回复不超过三句。', messages: [{ role: 'user', content: '他要去开门' }] }),
+    output: '他没看桌上的信，转身去开了门。',
+  }
+  setTransport(async () => ({
+    text: '', stopReason: 'tool_use', usage: { input: 1, output: 1 },
+    toolCalls: [{ name: 'report', input: { violations: [
+      { rule: '不要用「没看 Z，转身去…」这类先否定再转折的句式', evidence: '他没看桌上的信，转身去开了门' },
+      { rule: '必须使用第一人称叙述', evidence: '他没看桌上的信' },
+      { rule: '回复不超过三句', evidence: '他一口气写了十句话才停下来' },
+    ] } }],
+  }))
+  try {
+    const v = await checkCompliance(stage, { model: 'fake' })
+    assert.equal(v.length, 1, '编造的要求、编造的证据都被丢掉')
+    assert.match(v[0].rule, /先否定再转折/)
+    // 没有指令的环节不检查，也不发请求
+    assert.deepEqual(await checkCompliance({ ...stage, segments: stage.segments.filter(g => g.source !== 'system') }, { model: 'fake' }), [])
+  } finally {
+    setTransport(undefined)
+  }
 })

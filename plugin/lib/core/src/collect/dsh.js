@@ -63,11 +63,16 @@ export function collectDsh(events, id) {
     const messages = [];
     const stages = [];
     let model = null;
+    // 工具定义不在对话消息里，在请求头事件里；它是每次请求都带着的固定上下文，常常比系统指令还长。
+    let tools = [];
     let unsupportedOps = 0;
     const MESSAGE_TYPES = new Set(['system/message', 'user/message', 'assistant/message', 'tool/result']);
     for (const e of events) {
-        if (e.type === 'request/header')
+        if (e.type === 'request/header') {
             model = e.data?.header?.config?.model ?? model;
+            if (Array.isArray(e.data?.header?.tools))
+                tools = e.data.header.tools;
+        }
         if (!MESSAGE_TYPES.has(e.type)) {
             // 其他会改写对话的事件（压缩、回滚）这里不重放。
             if (e.surfaceOp !== undefined && e.surfaceOp !== 'append')
@@ -107,7 +112,7 @@ export function collectDsh(events, id) {
                 // reasoning 块不算输出，也不会回到后续请求里，这里不取。
             }
             const sid = `s${stages.length + 1}`;
-            const input = { model, system: system.map(text => ({ type: 'text', text })), messages: structuredClone(messages) };
+            const input = { model, system: system.map(text => ({ type: 'text', text })), tools, messages: structuredClone(messages) };
             const turn = e.data?.turn;
             const step = e.data?.step;
             stages.push({

@@ -3,6 +3,7 @@
  * 用法（在 core/ 下）：node eval/run.ts [--cache <目录>]
  * 每条样本评 2 遍：看判对了多少，以及两遍结论是否一致。达到 2 分算判为命中。
  */
+import { loadEnvFiles } from '../src/env.ts'
 import { judge, judgeEffect } from '../src/judge.ts'
 import { stats } from '../src/llm.ts'
 import { loadRules } from '../src/rules.ts'
@@ -10,7 +11,11 @@ import { EFFECT, SOURCE } from './samples.ts'
 
 const at = process.argv.indexOf('--cache')
 const cacheDir = at >= 0 ? process.argv[at + 1] : process.env.TRACER_CACHE_DIR || undefined
+loadEnvFiles()
 const rules = loadRules()
+// 和实际诊断一致：扫描输入段用小模型，对照评审用强模型。
+const SCAN_MODEL = process.env.TRACER_JUDGE_MODEL ?? 'claude-haiku-5-5'
+const EFFECT_MODEL = process.env.TRACER_EFFECT_MODEL ?? 'claude-opus-5-5'
 const REPS = 2
 const pct = (n: number, d: number) => `${n}/${d}`
 
@@ -24,7 +29,7 @@ let seed = 7
 const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
 const shuffled = items.map(v => [rnd(), v] as const).sort((a, b) => a[0] - b[0]).map(v => v[1])
 const runs = await Promise.all(Array.from({ length: REPS }, (_, rep) => judge(shuffled, judgeRules, { side: 'source', nonce: `eval-${rep}`, cacheDir })))
-console.log('输入段扫描（每类 8 正 8 反）')
+console.log(`输入段扫描，模型 ${SCAN_MODEL}（每类 8 正 8 反）`)
 console.log('| 污染类型 | 判对 | 两遍一致 | 被别类样本误中 |\n|---|---|---|---|')
 for (const rule of judgeRules) {
   const own = items.filter(i => i.rule === rule.id)
@@ -41,7 +46,7 @@ for (const rule of judgeRules) {
 }
 
 // 二、对照评审（强模型）：给定嫌疑段，输出有没有被带偏。
-console.log('\n对照评审（每类 4 正 4 反）')
+console.log(`\n对照评审，模型 ${EFFECT_MODEL}（每类 4 正 4 反）`)
 console.log('| 污染类型 | 判对 | 两遍一致 |\n|---|---|---|')
 for (const [ruleId, groups] of Object.entries(EFFECT)) {
   const rule = rules.find(r => r.id === ruleId)
@@ -51,7 +56,7 @@ for (const [ruleId, groups] of Object.entries(EFFECT)) {
   for (const g of groups) {
     const outputs = [...g.pos, ...g.neg]
     const labels = [...g.pos.map(() => 1), ...g.neg.map(() => 0)]
-    const reps = await Promise.all(Array.from({ length: REPS }, (_, rep) => judgeEffect(rule, g.segment, outputs, { nonce: `eval-effect-${rep}`, cacheDir })))
+    const reps = await Promise.all(Array.from({ length: REPS }, (_, rep) => judgeEffect(rule, g.segment, outputs, { model: EFFECT_MODEL, nonce: `eval-effect-${rep}`, cacheDir })))
     outputs.forEach((o, i) => {
       const v = reps.map(r => (r[i].score >= 2 ? 1 : 0))
       total++

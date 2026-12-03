@@ -8,9 +8,7 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { loadEnvFiles } from './env.ts'
-import { collectDsh, isDshEvents, readDshEvents } from './collect/dsh.ts'
-import { collectLangfuse, isLangfuseRows } from './collect/langfuse.ts'
-import { collectTrajectory } from './collect/trajectory.ts'
+import { loadRun } from './load.ts'
 import { countGroups as groupCount, diagnose } from './diagnose.ts'
 import { judgeStats } from './judge.ts'
 import { send, stats } from './llm.ts'
@@ -20,12 +18,17 @@ import { loadRules } from './rules.ts'
 // 密钥可以放在本机的配置文件里，这里先加载（见 env.ts）。
 loadEnvFiles()
 
+if (process.argv[2] === 'trace' || process.argv[2] === 'inspect') {
+  await import('./tools-cli.ts')
+  process.exit(process.exitCode ?? 0)
+}
+
 if (process.argv[2] === 'ablate') {
   await import('./ablate-cli.ts')
   process.exit(process.exitCode ?? 0)
 }
 
-const USAGE = '用法：node src/cli.ts <trajectory.jsonl> [--out <目录>] [--no-judge]'
+const USAGE = '用法：node src/cli.ts <记录文件> [--out <目录>] [--no-judge] [--no-compliance] [--only <名称正则>]\n其他子命令：trace（追一个词）、inspect（查看原文）、ablate（消融）'
 
 function fail(message: string): never {
   console.error(`错误：${message}`)
@@ -42,29 +45,18 @@ const outDir = resolve(outAt >= 0 ? args[outAt + 1] : 'out/report')
 const configured = Boolean(process.env.TRACER_BASE_URL && process.env.TRACER_API_KEY)
 const useJudge = !args.includes('--no-judge') && configured
 
-// 输入可以是 JSONL 运行日志，也可以是 DeepSeek Harness 的会话日志（session.v4.jsonl.zstd）。
-const dshEvents = readDshEvents(file)
-const fromDsh = isDshEvents(dshEvents.events) && !isLangfuseRows(dshEvents.events)
-let unsupportedOps = 0
-let collected: { run: ReturnType<typeof collectTrajectory>['run']; unpaired: number; badLines: number }
+// 输入可以是 JSONL 运行日志、DeepSeek Harness 的会话日志，或 Langfuse 导出的调用记录。
 const onlyAt = args.indexOf('--only')
 const only = onlyAt >= 0 && args[onlyAt + 1] ? new RegExp(args[onlyAt + 1]) : undefined
-const fromLangfuse = isLangfuseRows(dshEvents.events)
-if (fromLangfuse) {
-  // Langfuse 导出的观测记录。调用很多时用 --only <正则> 只诊断名称匹配的那些。
-  const l = collectLangfuse(dshEvents.events, file, only)
-  if (l.skipped) console.error(`注意：按 --only 跳过了 ${l.skipped} 次调用。`)
-  collected = { run: l.run, unpaired: 0, badLines: dshEvents.badLines }
-} else if (fromDsh) {
-  const d = collectDsh(dshEvents.events, file)
-  unsupportedOps = d.unsupportedOps
-  collected = { run: d.run, unpaired: 0, badLines: dshEvents.badLines }
-} else collected = collectTrajectory(file)
-const { run, unpaired, badLines } = collected
+const loaded = loadRun(file, only)
+const { run, unpaired, badLines, unsupportedOps } = loaded
+const fromDsh = loaded.kind === 'dsh'
+const fromLangfuse = loaded.kind === 'langfuse'
+if (loaded.skipped) console.error(`注意：按 --only 跳过了 ${loaded.skipped} 次调用。`)
 if (unsupportedOps) console.error(`注意：会话里有 ${unsupportedOps} 处对话改写（如上下文压缩），重建出的输入可能和当时真实发出的请求有出入。`)
 if (run.stages.length === 0) fail(`${file} 里没有找到模型调用（JSONL 运行日志的 request-payload 事件，或 dsh 会话的 assistant/message 事件）。${badLines ? `有 ${badLines} 行不是合法 JSON。` : ''}请确认文件格式，见 core/README.md「输入格式」。`)
 if (badLines) console.error(`注意：跳过了 ${badLines} 行不合法的 JSON。`)
-if (unpaired) console.error(`注意：${unpaired} 个请求没有配到回复，这些环节的输出为空，无法判断是否传染。`)
+if (unpaired) console.error(`注意：${unpaired} 个请求没有配到回复，这些环节的输出为空，无法检查。`)
 
 let rules
 try {
@@ -87,6 +79,7 @@ if (useJudge) {
 const { results, failed } = await diagnose(run, rules, {
   useJudge,
   cacheDir: process.env.TRACER_CACHE_DIR || undefined,
+  compliance: !args.includes('--no-compliance'),
   onStage: (done, total, stage) => console.error(`[${done}/${total}] ${stage.id} ${stage.name}`),
 })
 mkdirSync(outDir, { recursive: true })
@@ -96,7 +89,8 @@ writeFileSync(join(outDir, 'details.md'), renderDetails(run, results))
 const countGroups = (status: string) => groupCount(results, status)
 const infected = countGroups('infected')
 const unconfirmed = countGroups('unconfirmed')
+const violatedCalls = useJudge && !args.includes('--no-compliance') ? results.filter(r => r.violations?.length).length : undefined
 const suspect = results.reduce((n, r) => n + r.suspects.filter(s => s.status === 'suspect').length, 0)
-console.log(`环节 ${run.stages.length} 个；已传染 ${infected} 处，待核实 ${unconfirmed} 处，嫌疑 ${suspect} 处；${useJudge ? `新发模型调用 ${stats.calls} 次${stats.cachedHits ? `，取自缓存 ${stats.cachedHits} 次` : ''}` : '未调用模型，只做了本地检测'}${failed.length ? `；${failed.length} 个环节检测失败` : ''}`)
+console.log(`环节 ${run.stages.length} 个；线索 ${infected} 条，待核实 ${unconfirmed} 处，嫌疑 ${suspect} 处${violatedCalls === undefined ? '' : `，${violatedCalls} 次调用没遵守指令的明文要求`}；${useJudge ? `新发模型调用 ${stats.calls} 次${stats.cachedHits ? `，取自缓存 ${stats.cachedHits} 次` : ''}` : '未调用模型，只做了本地检测'}${failed.length ? `；${failed.length} 个环节检测失败` : ''}`)
 console.log(`报告（已覆盖同名旧文件）：${join(outDir, 'report.md')}；逐次调用的明细在同目录 details.md`)
 if (failed.length) process.exitCode = 3
