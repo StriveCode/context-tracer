@@ -26,8 +26,8 @@
         "zh": "上下文诊断"
       },
       "description": {
-        "en": "Adds /context-trace: diagnose the current session and point to the input that led the output astray, such as injected instructions, ignored tool failures, or guesses treated as facts. Early version.",
-        "zh": "提供 /context-trace 命令：诊断当前会话，指出哪一步的哪段输入可能把结果带偏了，例如素材里夹带的指令、被忽略的工具报错、被当成事实的推测。早期版本。"
+        "en": "Adds /context-trace: see where the current session's context goes (system prompt, tool definitions, reminders, history), what is repeated, whether outputs follow the instructions, and which input may have led the output astray. Judging uses the model dsh is already configured with. Early version.",
+        "zh": "提供 /context-trace 命令：看当前会话的上下文花在哪（系统指令、工具定义、系统提醒、历史）、哪里重复、输出有没有照指令做、哪段输入可能把结果带偏了。评审直接用 dsh 当前配置的模型。早期版本。"
       },
       "author": "StriveCode",
       "homepage": "https://github.com/StriveCode/context-tracer/tree/main/plugin",
@@ -45,9 +45,22 @@
         ]
       },
       "dist-tags": {
-        "latest": "0.1.1"
+        "latest": "0.2.0"
       },
       "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1796288294,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/StriveCode/context-tracer",
+            "commit": "56c3b1896f405f592d76eb8cc9d439ad03da37e1",
+            "path": "plugin"
+          },
+          "engines": {
+            "dsh": ">=0.2.0"
+          }
+        },
         {
           "version": "0.1.1",
           "publishTimestamp": 1796214831,
